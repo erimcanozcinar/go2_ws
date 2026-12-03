@@ -22,6 +22,7 @@ namespace legged
     delete unitreeGo2;
     delete traj;
     delete estimator;
+    delete osp;
     delete balanceController;
   }//sub_command_.shutdown(); }
 
@@ -33,6 +34,7 @@ namespace legged
     unitreeGo2 = new Robot();
     traj = new Trajectory(&estResult, 0.002);
     estimator = new Estimator(unitreeGo2, 0.002);
+    osp = new OperationalSpaceControl(unitreeGo2, &go2Model, &lowStates, &estResult);
     balanceController = new BalanceController(&estResult);
     
     lowStates.imu.acc.setZero();
@@ -209,6 +211,8 @@ namespace legged
     /* #endregion */
 
     /* #region: GROUND REACTION FORCE AND FOOT IMPEDANCE */
+    osp->setDesiredStates(traj->getDesiredStates());
+    osp->run();
     footForce[0] = balanceController->getFootForces()[0] + (1-traj->conState[0])*kpCartesian*(traj->pFoot[0] - estResult.pFoot[0]) + kdCartesian*(traj->vFoot[0]-estResult.vFoot[0]);
     footForce[1] = balanceController->getFootForces()[1] + (1-traj->conState[1])*kpCartesian*(traj->pFoot[1] - estResult.pFoot[1]) + kdCartesian*(traj->vFoot[1]-estResult.vFoot[1]);
     footForce[2] = balanceController->getFootForces()[2] + (1-traj->conState[2])*kpCartesian*(traj->pFoot[2] - estResult.pFoot[2]) + kdCartesian*(traj->vFoot[2]-estResult.vFoot[2]);

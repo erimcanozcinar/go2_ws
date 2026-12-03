@@ -149,9 +149,9 @@ void BalanceController::calc_C_qp() {
     //      (+mu*n + tx)^T
     //      (+mu*n + ty)^T
     //      n^T]
-    
+    Eigen::Matrix3d R_slope = RotateYaw(rpy_des(2)) * RotatePitch(rpy_des(1)) * RotateRoll(rpy_des(0));
     C_eigen.setZero();
-    n = rBody_des*Eigen::Vector3d(0, 0, 1);
+    n = R_slope*Eigen::Vector3d(0, 0, 1);
     tx = Eigen::Vector3d(1, 0, 0) - (Eigen::Vector3d(1, 0, 0).dot(n))*n;
     tx.normalize();
     ty = n.cross(tx);
@@ -240,8 +240,8 @@ void BalanceController::compensationRollPitch() {
     rpy_int(0) = fminf(fmaxf(rpy_int(0), -.25), .25);
     rpy_int(1) = fminf(fmaxf(rpy_int(1), -.25), .25);
 
-    rpy_comp(0) = vCOM(1)*rpy_int(0);
-    rpy_comp(1) = vCOM(0)*rpy_int(1);
+    rpy_comp(0) = rpy_des(0) + vCOM(1)*rpy_int(0);
+    rpy_comp(1) = rpy_des(1) + vCOM(0)*rpy_int(1);
     rpy_comp(2) = rpy_des(2);
     rBody_des = RotateYaw(rpy_comp(2))*RotatePitch(rpy_comp(1))*RotateRoll(rpy_comp(0));
 }

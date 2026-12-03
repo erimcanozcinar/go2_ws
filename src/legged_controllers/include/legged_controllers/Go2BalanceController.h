@@ -30,6 +30,7 @@
 
 #include "legged_trajectory/Trajectory.hpp"
 #include "legged_estimator/StateEstimator.hpp"
+#include "legged_controllers/OperationalSpaceControl/OperSpaceControl.hpp"
 #include "legged_controllers/BalanceController/BalanceController.hpp"
 #include "rbdyn/RigidBodyModel.hpp"
 
@@ -79,6 +80,7 @@ private:
     Robot* unitreeGo2 = nullptr;
     Trajectory* traj = nullptr;    
     Estimator* estimator = nullptr;
+    OperationalSpaceControl* osp = nullptr;
     BalanceController* balanceController = nullptr;
 
     Eigen::Matrix3d kpCartesian, kdCartesian;

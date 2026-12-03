@@ -85,6 +85,7 @@ add_library(${PROJECT_NAME}
         src/Go2WBIC.cpp
         src/BalanceController/VMC.cpp
         src/BalanceController/BalanceController.cpp
+        src/OperationalSpaceControl/OperSpaceControl.cpp
         src/MPC/MPC.cpp
         src/MPC/AsyncMPC.cpp
         src/WBC/WBC.cpp
