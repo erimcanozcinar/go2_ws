@@ -198,7 +198,7 @@ void Estimator::run(const RobotStates& _lowStates, const std::array<int, 4> &con
 
     baseOrientationEstimator.predict(_lowStates.imu.gyro, _lowStates.imu.orientation);
     basePosVelEstimator.updateWithKinematics(pFoot2Body_alignedWorldFrame, vFoot2Body_alignedWorldFrame);
-    basePosVelEstimator.predict(_lowStates.imu.rotationMatrix.transpose()*_lowStates.imu.acc, 
+    basePosVelEstimator.predict(_lowStates.imu.acc, 
                                 _lowStates.imu.rotationMatrix.transpose(), 
                                 contact_states);
 
