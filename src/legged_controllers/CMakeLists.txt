@@ -78,22 +78,6 @@ link_directories(
 ## Declare a cpp library
 add_library(${PROJECT_NAME}
         src/Go2SquatController.cpp
-        src/LeggedGo2TabletController.cpp
-        src/Go2BalanceController.cpp
-        src/Go2MPC.cpp
-        src/Go2WBC.cpp
-        src/Go2WBIC.cpp
-        src/BalanceController/VMC.cpp
-        src/BalanceController/BalanceController.cpp
-        src/OperationalSpaceControl/OperSpaceControl.cpp
-        src/MPC/MPC.cpp
-        src/MPC/AsyncMPC.cpp
-        src/WBC/WBC.cpp
-        src/WBC/WBIC.cpp
-        src/WBC/TaskSet/BodyOriTask.cpp
-        src/WBC/TaskSet/BodyPosTask.cpp
-        src/WBC/TaskSet/FootPosTask.cpp
-        src/WBC/TaskSet/SingleContactTask.cpp      
 )
 
 target_link_libraries(${PROJECT_NAME}
