@@ -249,7 +249,7 @@ void WBIC::setDesiredStates(DesiredStates* _desiredStates) {
     dxDes.block(12,0,3,1) = _desiredStates->vFootWorld_des[2];
     dxDes.block(15,0,3,1) = _desiredStates->vFootWorld_des[3];
 
-    ddxDes.block(0,0,3,1) = _desiredStates->omegaBody_des;
+    ddxDes.block(0,0,3,1) = _desiredStates->domegaBody_des;
     ddxDes.block(3,0,3,1) = _desiredStates->aWorld_des;
     ddxDes.block(6,0,3,1) = _desiredStates->aFootWorld_des[0];
     ddxDes.block(9,0,3,1) = _desiredStates->aFootWorld_des[1];
