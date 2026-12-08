@@ -22,8 +22,8 @@ struct RobotStates {
 struct EstimatorData {
     Quat orientation;       // Orientation (quaternion)
     Eigen::Vector3d rpy; // Roll, pitch, yaw angles
-    RotMat rWorld2Body; // Rotation matrix from world to body
-    RotMat rBody2World; // Rotation matrix from body to world
+    RotMat rWorld2Body, drWorld2Body; // Rotation matrix from world to body
+    RotMat rBody2World, drBody2World; // Rotation matrix from body to world
 
     Eigen::Vector3d pos; // Position in world frame
 

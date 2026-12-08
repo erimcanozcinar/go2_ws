@@ -6,4 +6,11 @@
         </description>
     </class>
 
+    <class name="legged/Go2WBC" type="legged::Go2WBC"
+           base_class_type="controller_interface::ControllerBase">
+        <description>
+            The basic legged WBC controller for making the Unitree Go2 stand up and sit down.
+        </description>
+    </class>
+
 </library>

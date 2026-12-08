@@ -1,0 +1,123 @@
+#include "legged_controllers/WBC/WBC.hpp"
+
+WBC::WBC(Robot* _model, RigidBodyModel<double>* _rigidBodyModel, DesiredStates* _desiredStates, EstimatorData* _estData, RobotStates* _lowStates)
+    : model(_model), rbModel(_rigidBodyModel), desStates(_desiredStates), estData(_estData), lowStates(_lowStates) {
+        _contacts = new ContactModel(model, lowStates, estData);
+        _dynamicsTask = new DynamicsTask(rbModel, _contacts);
+        _contactTask = new ContactTask(_contacts);
+        _jointTorqueTask = new JointTorqueTask();
+        _frictionConeTask = new FrictionConeTask(_dynamicsTask, _contacts, 0.6);
+        _basePosTask = new BasePosTask(estData);
+        _baseOriTask = new BaseOriTask(estData);
+        _footSwingTask = new FootSwingTask(_contacts, estData);
+        _contactForceTask = new ContactForceTask(_dynamicsTask, _contacts);
+
+
+        _tasks.push_back(_dynamicsTask);
+        _tasks.push_back(_contactTask);
+        _tasks.push_back(_jointTorqueTask);
+        _tasks.push_back(_frictionConeTask);
+        _tasks.push_back(_footSwingTask);
+        _tasks.push_back(_contactForceTask);
+        _tasks.push_back(_basePosTask);
+        _tasks.push_back(_baseOriTask);
+
+        hqp = new HierarchicalQP(30);
+        tauQP = Eigen::VectorXd::Zero(12);
+
+        xRef = Eigen::VectorXd::Zero(18);
+        dxRef = Eigen::VectorXd::Zero(18);
+        ddxRef = Eigen::VectorXd::Zero(18);
+
+        tauJoint.reserve(4);
+        tauJoint.push_back(Eigen::Vector3d::Zero());
+        tauJoint.push_back(Eigen::Vector3d::Zero());
+        tauJoint.push_back(Eigen::Vector3d::Zero());
+        tauJoint.push_back(Eigen::Vector3d::Zero());
+}
+
+WBC::~WBC() {
+    delete _contacts;
+    delete _dynamicsTask;
+    delete _contactTask;
+    delete _jointTorqueTask;
+    delete _frictionConeTask;
+    delete _basePosTask;
+    delete _baseOriTask;
+    delete _footSwingTask;
+    delete _contactForceTask;
+    delete hqp;
+    _tasks.clear();
+}
+
+void WBC::run(const Eigen::VectorXd& genCoord, const Eigen::VectorXd& genVel) {
+    setReferenceStates();
+    _contacts->update(desStates->contactStates);
+
+
+    hqp->clearLevels();
+    for(Task* task : _tasks) {
+        task->setGenCoord(genCoord);
+        task->setGenVel(genVel);
+        task->updateTask(xRef, dxRef, ddxRef);
+        // hqp->addLevel(*task);
+    }
+
+    hqp->addLevel(*_dynamicsTask + *_contactTask + *_jointTorqueTask + *_frictionConeTask);
+    hqp->addLevel(*_footSwingTask*10 + *_basePosTask*1 + *_baseOriTask*Eigen::Vector3d(1.0,1.0,1.0));
+    hqp->addLevel(*_contactForceTask);
+
+    int qpstatus = hqp->solve();
+    if (qpstatus == -1) {
+        tauQP = hqp->getSolution().tail(12);
+    } else {
+        ROS_WARN("Hierarchical QP solver failed in %s", hqp->getLevelName(qpstatus).c_str());
+        // qpstatus == 0 ise getSolution() bir önceki döngünün çözümünü döndürür
+        // qpstatus > 0 ise ilk 'qpstatus' seviyesinin çözümünü döndürür
+        tauQP = hqp->getSolution().tail(12);
+    }
+    reportSlacks();
+
+    // Slack, tork limitinin alt seviyelerdeki bir çelişki yüzünden aşılmasına izin verebilir;
+    // motora giden tork her durumda fiziksel limitle sınırlanır.
+    // TorqueLimitTask'ta lbt/ubt'nin i. satırı i. eklemin tork limitidir (Dt = [0 I]).
+    tauQP = tauQP.cwiseMax(_jointTorqueTask->getTaskLowerBound())
+                 .cwiseMin(_jointTorqueTask->getTaskUpperBound());
+
+    tauJoint[0] = tauQP.segment(0,3);
+    tauJoint[1] = tauQP.segment(3,3);
+    tauJoint[2] = tauQP.segment(6,3);
+    tauJoint[3] = tauQP.segment(9,3);
+}
+
+// Eşitsizliği ihlal edilen (slack > tol) seviyeleri raporlar
+void WBC::reportSlacks() {
+    std::string msg;
+    for(size_t i = 0; i < hqp->getNumLevels(); i++) {
+        const double s = hqp->getSlackNorm(i);   // eşitsizliği olmayan seviyede 0
+        if(s > slackWarnTol) {
+            char buf[128];
+            std::snprintf(buf, sizeof(buf), " %s(%.4f)", hqp->getLevelName(i).c_str(), s);
+            msg += buf;
+        }
+    }
+    if(!msg.empty()) {
+        ROS_WARN_THROTTLE(1.0, "Inequality slack:%s", msg.c_str());
+    }
+}
+
+void WBC::setReferenceStates() {
+    xRef.segment(0,3) = desStates->pos_des; // pos
+    xRef.segment(3,3) << desStates->rpy_des(0), desStates->rpy_des(1), estData->rpy(2); // euler angles
+    xRef.segment(6,3) = desStates->pFootWorld_des[0]; // Right Front leg pos in body frame
+    xRef.segment(9,3) = desStates->pFootWorld_des[1]; // Left Front leg pos in body frame
+    xRef.segment(12,3) = desStates->pFootWorld_des[2]; // Right Back leg pos in body frame
+    xRef.segment(15,3) = desStates->pFootWorld_des[3]; // Left Back leg pos in body frame
+
+    dxRef.segment(0,3) << desStates->vWorld_des(0), desStates->vWorld_des(1), 0.0; // vel
+    dxRef.segment(3,3) = desStates->omegaWorld_des; // angular vel
+    dxRef.segment(6,3) = desStates->vFootWorld_des[0]; // Right Front leg velocity in body frame
+    dxRef.segment(9,3) = desStates->vFootWorld_des[1]; // Left Front leg velocity in body frame
+    dxRef.segment(12,3) = desStates->vFootWorld_des[2]; // Right Back leg velocity in body frame
+    dxRef.segment(15,3) = desStates->vFootWorld_des[3]; // Left Back leg velocity in body frame
+}

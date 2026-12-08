@@ -78,6 +78,18 @@ link_directories(
 ## Declare a cpp library
 add_library(${PROJECT_NAME}
         src/Go2SquatController.cpp
+        src/WBC/WBC.cpp
+        src/WBC/HierarchicalQP.cpp
+        src/WBC/TaskSet/ContactModel.cpp
+        src/WBC/TaskSet/DynamicsTask.cpp
+        src/WBC/TaskSet/ContactTask.cpp
+        src/WBC/TaskSet/JointTorqueTask.cpp
+        src/WBC/TaskSet/FrictionConeTask.cpp
+        src/WBC/TaskSet/BasePosTask.cpp
+        src/WBC/TaskSet/BaseOriTask.cpp
+        src/WBC/TaskSet/FootSwingTask.cpp
+        src/WBC/TaskSet/ContactForceTask.cpp
+        src/Go2WBC.cpp
 )
 
 target_link_libraries(${PROJECT_NAME}
