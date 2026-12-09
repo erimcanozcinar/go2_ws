@@ -161,6 +161,8 @@ Estimator::Estimator(Robot* model, double dT) : dt(dT), _model(model) {
     result.rpy.setZero();
     result.rWorld2Body.setIdentity();
     result.rBody2World.setIdentity();
+    result.drWorld2Body.setZero();
+    result.drBody2World.setZero();
     result.pos << 0, 0, initZc;
     
     
@@ -206,8 +208,7 @@ void Estimator::run(const RobotStates& _lowStates, const std::array<int, 4> &con
     result.rpy = baseOrientationEstimator.getRPY();
     result.rWorld2Body = baseOrientationEstimator.getRotMatrix();
     result.rBody2World = result.rWorld2Body.transpose();
-    result.pos = basePosVelEstimator.getBasePosition();
-    
+    result.pos = basePosVelEstimator.getBasePosition();    
     
     result.vWorld = basePosVelEstimator.getBaseVelocity();
     result.aWorld = result.rBody2World * _lowStates.imu.acc;
@@ -218,6 +219,9 @@ void Estimator::run(const RobotStates& _lowStates, const std::array<int, 4> &con
     result.aBody = _lowStates.imu.acc;
     result.omegaBody = baseOrientationEstimator.getAngularVelocityBody();
     result.domegaBody = baseOrientationEstimator.getAngularAccelerationBody();
+
+    result.drWorld2Body = -vec2SkewSym(result.omegaBody)*result.rWorld2Body; // or -result.rWorld2Body*vec2SkewSym(result.omegaWorld)
+    result.drBody2World = vec2SkewSym(result.omegaWorld)*result.rBody2World; // or result.rBody2World*vec2SkewSym(result.omegaBody)
 
     result.ddqJoint = ddqJoint;
     
