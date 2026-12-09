@@ -1,4 +1,4 @@
-#include "legged_controllers/WBC/HierarchicalQP.hpp"
+#include "legged_controllers/WBC/QP/HierarchicalQP.hpp"
 
 HierarchicalQP::HierarchicalQP(int _nVar) : nVar(_nVar) {
     x = Eigen::VectorXd::Zero(nVar);

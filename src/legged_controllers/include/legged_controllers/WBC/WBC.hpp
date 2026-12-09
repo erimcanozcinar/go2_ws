@@ -11,11 +11,13 @@
 #include "legged_common/kinematics.hpp"
 #include "rbdyn/RigidBodyModel.hpp"
 
-#include "legged_controllers/WBC/HierarchicalQP.hpp"
+#include "legged_controllers/WBC/QP/HierarchicalQP.hpp"
+#include "legged_controllers/WBC/QP/WeightedQP.hpp"
 #include "legged_controllers/WBC/TaskSet/DynamicsTask.hpp"
 #include "legged_controllers/WBC/TaskSet/ContactTask.hpp"
 #include "legged_controllers/WBC/TaskSet/JointTorqueTask.hpp"
 #include "legged_controllers/WBC/TaskSet/FrictionConeTask.hpp"
+#include "legged_controllers/WBC/TaskSet/BaseAccelTask.hpp"
 #include "legged_controllers/WBC/TaskSet/BasePosTask.hpp"
 #include "legged_controllers/WBC/TaskSet/BaseOriTask.hpp"
 #include "legged_controllers/WBC/TaskSet/FootSwingTask.hpp"
@@ -40,11 +42,13 @@ class WBC {
     ContactModel* _contacts;
 
     HierarchicalQP* hqp;
+    WeightedQP* wqp;
 
     DynamicsTask* _dynamicsTask;
     Task* _contactTask;
     Task* _jointTorqueTask;
     Task* _frictionConeTask;
+    Task* _baseAccelTask;
     Task* _basePosTask;
     Task* _baseOriTask;
     Task* _footSwingTask;
