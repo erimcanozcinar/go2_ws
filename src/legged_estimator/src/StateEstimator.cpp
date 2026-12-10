@@ -7,22 +7,27 @@ BasePosVelEstimator::BasePosVelEstimator(double dT) : dt(dT) {
     y_hat.setZero();
 
     // Initialize covariance matrix P
-    P = Eigen::Matrix<double, 18, 18>::Identity() * 1e-3;  // Small initial uncertainty
+    P = Eigen::Matrix<double, 18, 18>::Identity() * 100.0;  // Initial uncertainty (legged_control: p_ = 100 I)
 
     // Initialize process noise covariance matrix Q
+    // legged_control (LinearKalmanFilter.cpp): dt ile ölçeklenmiş temel değer x çarpan (task.info)
+    const double imuProcessNoisePosition = 0.02;
+    const double imuProcessNoiseVelocity = 0.02;
+    const double footProcessNoisePosition = 0.002;
     Q = Eigen::Matrix<double, 18, 18>::Identity();
-    Q_pos = Eigen::Matrix<double, 3, 3>::Identity() * 0.02;  // Small process noise for position
-    Q_vel = Eigen::Matrix<double, 3, 3>::Identity() * 0.02;  // Small process noise for velocity
-    Q_foot_pos = Eigen::Matrix<double, 3, 3>::Identity() *0.002;  // Small process noise for foot positions
+    Q_pos = Eigen::Matrix<double, 3, 3>::Identity() * (dt / 20.0) * imuProcessNoisePosition;          // Process noise for position
+    Q_vel = Eigen::Matrix<double, 3, 3>::Identity() * (dt * 9.81 / 20.0) * imuProcessNoiseVelocity;   // Process noise for velocity
+    Q_foot_pos = Eigen::Matrix<double, 3, 3>::Identity() * dt * footProcessNoisePosition;             // Process noise for foot positions
     
     Q.block<3, 3>(0, 0) = Q_pos;
     Q.block<3, 3>(3, 3) = Q_vel;
 
     // Initialize measurement noise covariance matrix Rn
     Rn = Eigen::Matrix<double, 28, 28>::Identity();
-    R_kin = Eigen::Matrix3d::Identity() * 0.001;  // Measurement noise for kinematics
-    R_kin_vel = Eigen::Matrix3d::Identity() *0.1;  // Measurement noise for kinematics
-    R_height =0.001;  // Measurement noise for height
+    // legged_control task.info: footSensorNoisePosition, footSensorNoiseVelocity, footHeightSensorNoise
+    R_kin = Eigen::Matrix3d::Identity() * 0.005;  // Measurement noise for foot position
+    R_kin_vel = Eigen::Matrix3d::Identity() * 0.1;  // Measurement noise for foot velocity
+    R_height = 0.01;  // Measurement noise for foot height
     highScale = 100;
 
 
@@ -60,72 +65,48 @@ BasePosVelEstimator::BasePosVelEstimator(double dT) : dt(dT) {
     eta = 20;
 }
 
-void BasePosVelEstimator::predict(const Eigen::Vector3d &imu_acc, 
-                               const Eigen::Matrix3d &imu_rWorld, 
-                               const std::array<int, 4> &contact_states) {
-
-    Eigen::Vector3d u = imu_rWorld*imu_acc+gravity;
-    // Eigen::Vector3d u = imu_acc;
-    // Add realistic high frequency noise to imu_acc
-
-
-
-    x = A * x + B * u;
-
-    // **Low-Pass Probability**
-    double alpha = 0.9;
+// Tek adım: predict -> update (legged_control LinearKalmanFilter::update ile aynı sıra)
+void BasePosVelEstimator::update(const Eigen::Vector3d& imu_acc,
+                                 const Eigen::Matrix3d& imu_rWorld,
+                                 const std::array<int, 4>& contact_states,
+                                 const std::array<Eigen::Vector3d, 4>& foot_pos,
+                                 const std::array<Eigen::Vector3d, 4>& foot_vel) {
+    // İkili temas ölçeklemesi (legged_control): temasta x1, havada x highScale (100)
     for (int i = 0; i < 4; ++i) {
-         contact_prob(i) = alpha * contact_prob(i) + (1.0 - alpha) * contact_states[i];
-
-        double Q_scale = 1.0 + (1.0 - contact_prob(i)) * highScale; 
- 
-        // 
-        //  double Q_scale = exp((1.0 - contact_prob(i)) * highScale);
-        Q.block<3, 3>(6 + 3 * i, 6 + 3 * i) = Q_foot_pos * Q_scale;
+        contact_prob(i) = (contact_states[i] > 0) ? 1.0 : 0.0;
+        const double scale = (contact_states[i] > 0) ? 1.0 : highScale;
+        Q.block<3, 3>(6 + 3 * i, 6 + 3 * i) = Q_foot_pos * scale;
+        Rn.block<3, 3>(3 * i, 3 * i) = R_kin * scale;
+        Rn.block<3, 3>(12 + 3 * i, 12 + 3 * i) = R_kin_vel * scale;
+        Rn(24 + i, 24 + i) = R_height * scale;
     }
 
+    // ---- Predict ----
+    const Eigen::Vector3d u = imu_rWorld * imu_acc + gravity;
+    x = A * x + B * u;
     P = A * P * Atranspose + Q;
-}
 
-
-void BasePosVelEstimator::updateWithKinematics(const std::array<Eigen::Vector3d, 4>& foot_pos, const std::array<Eigen::Vector3d, 4>& foot_vel) {
-    // Calculate residual
+    // ---- Update ----
+    // Residual: y - C x
     for (int i = 0; i < 4; ++i) {
         y_hat.segment<3>(i * 3) << -foot_pos[i] - (x.segment<3>(0) - x.segment<3>(6 + i * 3));
-        y_hat.segment<3>(12 + i * 3) << contact_prob(i)*(-foot_vel[i]) - x.segment<3>(3);
-        y_hat(24 + i) = - (x(8 + 3 * i))*1 ;
+        y_hat(i * 3 + 2) += footRadius;  // kinematik küre merkezini verir, temas noktası footRadius kadar aşağıda
+        y_hat.segment<3>(12 + i * 3) << -foot_vel[i] - x.segment<3>(3);  // temas sadece R'yi ölçekler, ölçümü değil
+        y_hat(24 + i) = -x(8 + 3 * i);   // ayak yüksekliği sözde ölçümü (z = 0)
     }
 
-
-    // Adaptively tune measurement noise covariance with contact states
-    for (int i = 0; i < 4; ++i) { 
-        double R_scale = 1.0 + (1.0 - contact_prob(i)) * highScale;
-        Rn.block<3, 3>(3 * i, 3 * i) = R_kin * R_scale;
-        Rn.block<3, 3>(12 + 3 * i, 12 + 3 * i) = R_kin_vel * R_scale;
-        Rn(24 + i, 24 + i) = R_height * R_scale;
-    }
     // Innovation covariance
-    Eigen::MatrixXd S = C * P * Ctranspose + Rn;
+    const Eigen::Matrix<double, 28, 28> S = C * P * Ctranspose + Rn;
+    const Eigen::PartialPivLU<Eigen::Matrix<double, 28, 28>> lu(S);
 
     // Update states
-    Eigen::MatrixXd S_ey = S.lu().solve(y_hat);
-    x += P * Ctranspose * S_ey;  // Güncellenmiş state
+    x += P * Ctranspose * lu.solve(y_hat);
 
-    // Update solution
-    Eigen::MatrixXd S_C = S.lu().solve(C);
-    P = (Eigen::MatrixXd::Identity(18, 18) - P * Ctranspose * S_C) * P;
+    // Update covariance
+    P = (Eigen::Matrix<double, 18, 18>::Identity() - P * Ctranspose * lu.solve(C)) * P;
 
     // Do symmetric form
-    Eigen::MatrixXd Pt = P.transpose();
-    P = (P + Pt) / 2.0;
-
-    // Stabilization of P
-    if (P.block(0, 0, 2, 2).determinant() > 1e-6) {
-        P.block(0, 2, 2, 16).setZero();
-        P.block(2, 0, 16, 2).setZero();
-        P.block(0, 0, 2, 2) /= 10.0;
-    }
-
+    P = 0.5 * (P + P.transpose()).eval();
 }
 
 BaseOrientationEstimator::BaseOrientationEstimator(double dT) : dt(dT) {
@@ -199,10 +180,11 @@ void Estimator::run(const RobotStates& _lowStates, const std::array<int, 4> &con
     calcForwardKinematics(_model, _lowStates);
 
     baseOrientationEstimator.predict(_lowStates.imu.gyro, _lowStates.imu.orientation);
-    basePosVelEstimator.updateWithKinematics(pFoot2Body_alignedWorldFrame, vFoot2Body_alignedWorldFrame);
-    basePosVelEstimator.predict(_lowStates.imu.acc, 
-                                _lowStates.imu.rotationMatrix.transpose(), 
-                                contact_states);
+    basePosVelEstimator.update(_lowStates.imu.acc,
+                               _lowStates.imu.rotationMatrix.transpose(),
+                               contact_states,
+                               pFoot2Body_alignedWorldFrame,
+                               vFoot2Body_alignedWorldFrame);
 
     result.orientation = baseOrientationEstimator.getOrientation();
     result.rpy = baseOrientationEstimator.getRPY();

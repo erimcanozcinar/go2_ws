@@ -10,8 +10,9 @@
 class BasePosVelEstimator {
     public:
     BasePosVelEstimator(double dT = 0.001);
-    void predict(const Eigen::Vector3d& imu_acc, const RotMat& imu_rWorld, const std::array<int, 4>& contact_states);
-    void updateWithKinematics(const std::array<Eigen::Vector3d, 4>& foot_pos, const std::array<Eigen::Vector3d, 4>& foot_vel);
+    // Tek adım: predict (IMU) -> update (bacak kinematiği), legged_control ile aynı sıra
+    void update(const Eigen::Vector3d& imu_acc, const RotMat& imu_rWorld, const std::array<int, 4>& contact_states,
+                const std::array<Eigen::Vector3d, 4>& foot_pos, const std::array<Eigen::Vector3d, 4>& foot_vel);
     Eigen::Vector3d getBasePosition() const { return x.segment<3>(0); };
     Eigen::Vector3d getBaseVelocity() const { return x.segment<3>(3); };
 
@@ -33,6 +34,7 @@ class BasePosVelEstimator {
 
     
     double R_height;         // Measurement noise covariance
+    double footRadius = 0.02; // Go2 ayak küresi yarıçapı (URDF collision sphere)
     Eigen::Matrix<double, 18, 18> A;      // State transition matrix
     Eigen::Matrix<double, 18, 18> Atranspose;      // State transition matrix transpose
     double highScale;
