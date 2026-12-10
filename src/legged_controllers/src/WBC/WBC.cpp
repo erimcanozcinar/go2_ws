@@ -69,6 +69,7 @@ void WBC::run(const Eigen::VectorXd& genCoord, const Eigen::VectorXd& genVel) {
 
     hqp->addLevel(*_dynamicsTask + *_contactTask + *_jointTorqueTask + *_frictionConeTask);
     hqp->addLevel(*_footSwingTask*1 + *_basePosTask*5 + *_baseOriTask*Eigen::Vector3d(1.0,1.0,1.0));
+    // hqp->addLevel(*_footSwingTask*1 + *_baseAccelTask*5);
     hqp->addLevel(*_contactForceTask);
 
     // wqp->setConstraints(*_dynamicsTask + *_contactTask + *_jointTorqueTask + *_frictionConeTask);
@@ -81,8 +82,6 @@ void WBC::run(const Eigen::VectorXd& genCoord, const Eigen::VectorXd& genVel) {
         // tauQP = wqp->getSolution().tail(12);
     } else {
         ROS_WARN("Hierarchical QP solver failed in %s", hqp->getLevelName(qpstatus).c_str());
-        // qpstatus == 0 ise getSolution() bir önceki döngünün çözümünü döndürür
-        // qpstatus > 0 ise ilk 'qpstatus' seviyesinin çözümünü döndürür
         tauQP = hqp->getSolution().tail(12);
         // tauQP = wqp->getSolution().tail(12);
     }

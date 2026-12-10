@@ -4,7 +4,7 @@
 #include <memory>
 #include <qpOASES.hpp>
 #include "Eigen/Dense"
-#include "legged_controllers/WBC/Level.hpp"
+#include "legged_controllers/WBC/QP/Level.hpp"
 
 // Tek QP:  min  1/2 x^T H x + g^T x
 //          s.t. A_c x = b_c                 (kısıt seviyesinin eşitlikleri, sert)

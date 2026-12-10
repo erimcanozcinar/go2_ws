@@ -34,7 +34,7 @@ class BasePosTask : public Task {
         EstimatorData* est;
 
         Eigen::Vector3d Kp = Eigen::Vector3d(100.0, 100.0, 100.0);
-        Eigen::Vector3d Kd = Eigen::Vector3d(20.0, 20.0, 20.0);
+        Eigen::Vector3d Kd = Eigen::Vector3d(10.0, 10.0, 10.0);
 };
 
 #endif

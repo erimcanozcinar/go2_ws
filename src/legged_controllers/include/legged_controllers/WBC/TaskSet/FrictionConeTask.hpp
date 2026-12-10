@@ -26,12 +26,9 @@ class FrictionConeTask : public Task {
 
         FrictionConeTask(DynamicsTask* _dynamicsTask, ContactModel* _contacts, double _mu = 0.6);
         ~FrictionConeTask() = default;
-
-        void setFrictionCoefficient(double _mu);
+        
         // Dünya çerçevesinde zemin normali (eğim kestiriminden); normalize edilir
         void setTerrainNormal(const Eigen::Vector3d& _n);
-        // n^T λ_i sınırları (üst sınır yoksa qpOASES::INFTY)
-        void setNormalForceLimits(double _fMin, double _fMax);
 
     protected:
         void calcTaskInequality() override;

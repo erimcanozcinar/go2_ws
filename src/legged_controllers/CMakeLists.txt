@@ -78,6 +78,7 @@ link_directories(
 ## Declare a cpp library
 add_library(${PROJECT_NAME}
         src/Go2SquatController.cpp
+        src/Go2DampingMode.cpp
         src/WBC/WBC.cpp
         src/WBC/QP/HierarchicalQP.cpp
         src/WBC/QP/WeightedQP.cpp

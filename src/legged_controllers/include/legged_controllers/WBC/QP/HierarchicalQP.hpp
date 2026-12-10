@@ -6,7 +6,7 @@
 #include <vector>
 #include "Eigen/Dense"
 #include <qpOASES.hpp>
-#include "legged_controllers/WBC/Level.hpp"
+#include "legged_controllers/WBC/QP/Level.hpp"
 
 // Hiyerarşik QP (Bellicoso 2016, "Perception-less Terrain Adaptation...", denklem 8-12)
 //

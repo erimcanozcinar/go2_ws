@@ -6,6 +6,13 @@
         </description>
     </class>
 
+    <class name="legged/Go2DampingMode" type="legged::Go2DampingMode"
+           base_class_type="controller_interface::ControllerBase">
+        <description>
+            Damping mode for the Unitree Go2.
+        </description>
+    </class>
+
     <class name="legged/Go2WBC" type="legged::Go2WBC"
            base_class_type="controller_interface::ControllerBase">
         <description>

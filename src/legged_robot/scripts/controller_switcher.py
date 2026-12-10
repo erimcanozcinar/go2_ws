@@ -12,6 +12,7 @@ class ControllerSwitcher:
         # GamePad_node.cpp'deki SDL2 haritalamanıza göre buton indekslerini ayarlayın.
         # Örneğin: 0 (A/Çarpı), 1 (B/Yuvarlak), vb.
         self.BTN_A = 0 # A (Çarpı) tuşuna basınca Squat'a geçsin
+        self.BTN_CIRCLE = 1 # Yuvarlak (B) tuşu
         self.BTN_TRIANGLE = 2 # Üçgen (Y) tuşu
         self.BTN_LB = 4 # X (Kare) tuşuna basınca Yürüyüşe geçsin
         self.BTN_PS = 10; # PS button on playstation controller
@@ -19,6 +20,7 @@ class ControllerSwitcher:
         self.prev_buttons = []
         self.prev_SQUAT_CMD = False
         self.prev_WBC_CMD = False
+        self.prev_DAMPING_CMD = False
         self.prev_HELP_CMD = False
         
         # Mevcut çalışan kontrolcüyü takip edelim
@@ -41,11 +43,13 @@ class ControllerSwitcher:
     def joy_callback(self, msg):
         self.SQUAT_CMD = msg.buttons[self.BTN_A] and msg.buttons[self.BTN_LB]
         self.WBC_CMD = msg.buttons[self.BTN_TRIANGLE] and msg.buttons[self.BTN_LB]
+        self.DAMPING_CMD = msg.buttons[self.BTN_CIRCLE] and msg.buttons[self.BTN_LB]
         self.HELP_CMD = msg.buttons[self.BTN_PS]
         if not self.prev_buttons:
             self.prev_buttons = msg.buttons
             self.prev_SQUAT_CMD = self.SQUAT_CMD
             self.prev_WBC_CMD = self.WBC_CMD
+            self.prev_DAMPING_CMD = self.DAMPING_CMD
             self.prev_HELP_CMD = self.HELP_CMD
             return
 
@@ -77,11 +81,24 @@ class ControllerSwitcher:
             else:
                 rospy.loginfo("Already running go2_wbc_controller!")
 
+        # DAMPING MODE KONTROLCÜSÜNE GEÇİŞ (L1 + Yuvarlak)
+        if self.DAMPING_CMD == 1 and self.prev_DAMPING_CMD == 0:
+            if self.current_controller != 'controllers/go2_damping_mode':
+                stop_list = [self.current_controller] if self.current_controller is not None else []
+                self.call_switch_service(
+                    start=['controllers/go2_damping_mode'],
+                    stop=stop_list
+                )
+                self.current_controller = 'controllers/go2_damping_mode'
+            else:
+                rospy.loginfo("Already running go2_damping_mode!")
+
 
         # Önceki buton durumunu güncelle
         self.prev_buttons = msg.buttons
         self.prev_SQUAT_CMD = self.SQUAT_CMD
         self.prev_WBC_CMD = self.WBC_CMD
+        self.prev_DAMPING_CMD = self.DAMPING_CMD
         self.prev_HELP_CMD = self.HELP_CMD
 
     def call_switch_service(self, start, stop):
@@ -111,6 +128,7 @@ class ControllerSwitcher:
         print("*       Square -------------> Stand robot up          *")
         print("*       Circle -------------> Sit robot down          *")
         print("*  L1 + Triangle -----------> Start WBC Controller    *")
+        print("*  L1 + Circle -------------> Start Damping Mode      *")
         print("*                                                     *")
         print("*  PS Button ---------------> Show this help          *")
         print("*******************************************************")

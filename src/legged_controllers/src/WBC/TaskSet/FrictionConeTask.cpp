@@ -14,7 +14,7 @@ inline double shifted(double bnd, double shift) {
 
 FrictionConeTask::FrictionConeTask(DynamicsTask* _dynamicsTask, ContactModel* _contacts, double _mu)
     : Task({0, nVar}, "FrictionConeTask"), dyn(_dynamicsTask), contacts(_contacts),
-      mu(_mu), fMin(0.0), fMax(qpOASES::INFTY) {
+      mu(_mu), fMin(0.0), fMax(158.6) {
     assert(mu > 0.0);
     updateConeMatrix();
 
@@ -25,27 +25,14 @@ FrictionConeTask::FrictionConeTask(DynamicsTask* _dynamicsTask, ContactModel* _c
     TK::ubt = Eigen::VectorXd::Constant(nRow,  qpOASES::INFTY);
 }
 
-void FrictionConeTask::setFrictionCoefficient(double _mu) {
-    assert(_mu > 0.0);
-    mu = _mu;
-    updateConeMatrix();
-}
-
 void FrictionConeTask::setTerrainNormal(const Eigen::Vector3d& _n) {
     assert(_n.norm() > 1e-6);
     n = _n.normalized();
     updateConeMatrix();
 }
 
-void FrictionConeTask::setNormalForceLimits(double _fMin, double _fMax) {
-    assert(_fMin <= _fMax);
-    fMin = _fMin;
-    fMax = _fMax;
-    updateConeMatrix();
-}
-
 void FrictionConeTask::updateConeMatrix() {
-    // h: dünya x ekseninin zemin düzlemine izdüşümü, l = n x h
+    // h: dünya x ekseninin zemin düzlemine izdüşümü, l = n x h, n = z, h = x, l = y (dünya çerçevesi)
     Eigen::Vector3d h = Eigen::Vector3d::UnitX() - n.x()*n;
     if(h.norm() < 1e-6) h = Eigen::Vector3d::UnitY() - n.y()*n;
     h.normalize();

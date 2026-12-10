@@ -8,7 +8,7 @@
 #include "legged_common/kinematics.hpp"
 #include "legged_estimator/StateEstimator.hpp"
 #include "legged_common/DataTypes.hpp"
-#include "legged_controllers/WBC/Level.hpp"
+#include "legged_controllers/WBC/QP/Level.hpp"
 
 #define TK Task
 

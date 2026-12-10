@@ -1,5 +1,7 @@
 controllers:
   go2_squat_controller:
     type: legged/Go2SquatController
+  go2_damping_mode:
+    type: legged/Go2DampingMode
   go2_wbc_controller:
     type: legged/Go2WBC
