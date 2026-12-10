@@ -1,4 +1,7 @@
 controllers:
+  imu_sensor_controller:
+    type: imu_sensor_controller/ImuSensorController
+    publish_rate: 500
   go2_squat_controller:
     type: legged/Go2SquatController
   go2_damping_mode:

@@ -24,5 +24,12 @@
           controllers/go2_damping_mode
           controllers/go2_wbc_controller"/>
 
+    <!-- Damping mode default controller: load and start immediately -->
+    <!-- <node name="damping_spawner" pkg="controller_manager" type="spawner"
+          output="screen" args="controllers/go2_damping_mode"/> -->
+
+      <node name="imu_spawner" pkg="controller_manager" type="spawner"
+            output="screen" args="controllers/imu_sensor_controller"/>
+
 
 </launch>

@@ -171,20 +171,10 @@ namespace legged
     wbc->run(genCoord, genVel);
     tauFF << wbc->getJointTorques()[0], wbc->getJointTorques()[1], wbc->getJointTorques()[2], wbc->getJointTorques()[3];
     /* #endregion */
-
-    /* #region: DAMPING MODE */
-    if(std::fabs(estResult.rpy(0)) > 70*M_PI/180 || std::fabs(estResult.rpy(1)) > 70*M_PI/180){
-      dampingMode = true;
-      ROS_WARN_ONCE("Damping mode enabled");
-    }
-    /* #endregion */
     
-    for (int i = 0; i < 12; i++) {      
-      if(dampingMode) {
-        joints_[i].setCommand(0, 0, 0, 2, 0);
-      } else {
-        joints_[i].setCommand(0, 0, 0, 0, tauFF(i));
-      }
+    for (int i = 0; i < 12; i++) {   
+      // setCommand(pos_des, vel_des, Kp, Kd, tauFF);
+      joints_[i].setCommand(0, 0, 0, 0, tauFF(i));
     }
 
   }

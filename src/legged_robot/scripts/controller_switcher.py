@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 
+import math
+
 import rospy
 from sensor_msgs.msg import Joy
 from controller_manager_msgs.srv import SwitchController, SwitchControllerRequest
+from sensor_msgs.msg import Imu
+from tf.transformations import euler_from_quaternion
 
 class ControllerSwitcher:
     def __init__(self):
@@ -22,9 +26,11 @@ class ControllerSwitcher:
         self.prev_WBC_CMD = False
         self.prev_DAMPING_CMD = False
         self.prev_HELP_CMD = False
-        
+
         # Mevcut çalışan kontrolcüyü takip edelim
-        self.current_controller = None
+        # Damping mode launch'ta spawner ile varsayılan olarak başlatılıyor
+        # self.current_controller = 'controllers/go2_damping_mode'
+        self.current_controller = None  # Başlangıçta hiçbir kontrolcü çalışmıyor
         
         # Servisin hazır olmasını bekle
         rospy.loginfo("Waiting for /controller_manager/switch_controller service...")
@@ -36,9 +42,34 @@ class ControllerSwitcher:
         # rospy.loginfo(f"Starting default controller: {self.current_controller}")
         # self.call_switch_service(start=[self.current_controller], stop=[])
 
+        # Subscriber'dan önce tanımlanmalı: callback hemen gelebilir
+        self.tilt_count = 0
+
         # Joy mesajlarını dinle
+        rospy.Subscriber('/base_imu', Imu, self.safetyCheck, queue_size=1)
         rospy.Subscriber('/joy', Joy, self.joy_callback)
         rospy.loginfo("Ready to switch controllers via GamePad!")
+
+    def safetyCheck(self, msg):
+        q = msg.orientation
+        roll, pitch, _ = euler_from_quaternion([q.x, q.y, q.z, q.w])
+
+        # euler_from_quaternion radyan döndürür
+        if abs(roll) > math.radians(70.0) or abs(pitch) > math.radians(70.0):
+            self.tilt_count += 1
+        else:
+            self.tilt_count = 0
+
+        # Zaten damping'deyse tekrar tetikleme; damping'den çıkış sadece joystick ile
+        if self.tilt_count >= 5 and self.current_controller != 'controllers/go2_damping_mode':
+            rospy.logwarn("Tilt limit exceeded! roll: %.1f deg, pitch: %.1f deg -> DAMPING MODE",
+                          math.degrees(roll), math.degrees(pitch))
+            stop_list = [self.current_controller] if self.current_controller is not None else []
+            self.call_switch_service(
+                start=['controllers/go2_damping_mode'],
+                stop=stop_list
+            )
+            self.current_controller = 'controllers/go2_damping_mode'
 
     def joy_callback(self, msg):
         self.SQUAT_CMD = msg.buttons[self.BTN_A] and msg.buttons[self.BTN_LB]
