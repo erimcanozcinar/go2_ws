@@ -44,7 +44,7 @@ class Trajectory : public Robot {
 
     Trajectory(EstimatorData* _estData, double _dT = 0.001);
     void trajGeneration();
-    DesiredStates* getDesiredStates() {return &_desiredStates;}
+    DesiredStates getDesiredStates() {return _desiredStates;}
 };
 
 /* Declerations */

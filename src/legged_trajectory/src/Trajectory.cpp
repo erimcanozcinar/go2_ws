@@ -37,14 +37,19 @@ Trajectory::Trajectory(EstimatorData* _estData, double _dT) : dT(_dT), comTraj(_
     pfx.setZero();
     pfy.setZero();
     pfz.setZero();
+
+    Pcom_des = _est->pos;
+    Vcom_des.setZero();
+    Acom_des.setZero();
     
     Vcmd.setZero();
 }
 
 void Trajectory::trajGeneration() {   
-
-    if(gait->getGaitType() != STAND) gait->run();
     gait->switchGait(jStick->gait);
+    gait->run();
+    // if(gait->getGaitType() != STAND) gait->run();
+    // gait->switchGait(jStick->gait);
 
 
     Vcmd = _est->rBody2World*jStick->vBody;
@@ -76,25 +81,24 @@ void Trajectory::trajGeneration() {
     pRobotFrame[2] = _RB.footFrameBody;
     pRobotFrame[3] = _LB.footFrameBody;
     for(int i = 0; i<4; i++) {
-        footSwingTraj[i].setSwingTime(gait->getSwingPeriod());
+        const double s0 = gait->getSwingStart(i);
+        footSwingTraj[i].setSwingTime(gait->getSwingPeriod(i) * (1.0 - s0));
+        if(gait->getSwingReanchor(i)) p0[i] = pFootWorld[i];
         conState[i] = gait->getContactState(i);   
         
         if(conState[i] == 1){
-            if(gait->getPhase(i) < 0.5) {
+            if(gait->getPhaseStance(i) < 0.5) {
                 p0[i] = _est->pos + _est->rBody2World*(pHip[i] + _est->pFoot[i]);
             }
-            p0[i] = p0[i];
+            // p0[i] = p0[i];
         } else {
-            comTraj.calcStride(Vcmd, _est->vWorld.head(2), gait->getTimeSwingRemaining(i), gait->getStancePeriod());
-            // pRobotFrame[i](1) += 0.2*yShift[i]*jStick->vBody(0);
-            pYawCorrected[i] = RotateYaw(jStick->wBody(2)*gait->getStancePeriod()/2)*pRobotFrame[i];
-            pf[i] = _est->pos + _est->rBody2World*(pYawCorrected[i]) + comTraj.getStrideLength();
-            // pf[i](2) = p0[i](2);
-            Eigen::Vector3d p0_body = _est->rWorld2Body * (p0[i] - _est->pos);
-            Eigen::Vector3d pf_body = _est->rWorld2Body * (pf[i] - _est->pos);
-            pf_body(2) = p0_body(2);
-            pf[i] = _est->pos + _est->rBody2World * pf_body;
-            footSwingTraj[i].footStepPlanner(gait->getPhaseSwing(i), p0[i], pf[i], comTraj.getFootHeight());
+            comTraj.calcStride(Vcmd, _est->vWorld.head(2), gait->getTimeSwingRemaining(i), gait->getStancePeriod(i));
+            pRobotFrame[i](1) += 0.2*yShift[i]*jStick->vBody(0); 
+            pYawCorrected[i] = RotateYaw(jStick->wBody(2)*gait->getStancePeriod(i)/2)*pRobotFrame[i];
+            pf[i] = _est->pos + RotateYaw(_est->rpy(2))*(pYawCorrected[i]) + comTraj.getStrideLength();
+            pf[i](2) = p0[i](2);
+            const double sEff = (gait->getPhaseSwing(i) - s0) / (1.0 - s0);
+            footSwingTraj[i].footStepPlanner(sEff, p0[i], pf[i], comTraj.getFootHeight());
             pFootWorld[i] = footSwingTraj[i].getFootPos();
             vFootWorld[i] = footSwingTraj[i].getFootVel();
             aFootWorld[i] = footSwingTraj[i].getFootAcc();
