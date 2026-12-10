@@ -29,6 +29,7 @@ class WBC {
     ~WBC();
     void run(const Eigen::VectorXd& genCoord, const Eigen::VectorXd& genVel);
     std::vector<Eigen::Vector3d> getJointTorques() { return tauJoint; }
+    std::vector<Eigen::Vector3d> getJointVelDes() { return dqDes; }
 
     private:
     void setReferenceStates();
@@ -56,8 +57,8 @@ class WBC {
     std::vector<Task*> _tasks;
 
     Eigen::VectorXd xRef, dxRef, ddxRef;
-    Eigen::VectorXd tauQP;
-    std::vector<Eigen::Vector3d> tauJoint;
+    Eigen::VectorXd tauQP, duQP;
+    std::vector<Eigen::Vector3d> tauJoint, dqDes, ddqDes;
 
     double slackWarnTol = 1e-3;     // bu değerin üstündeki slack normu loglanır
 };

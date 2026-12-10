@@ -47,6 +47,8 @@ namespace legged
 
     tauFF.resize(12);
     tauFF.setZero();
+    dqRef.resize(12);
+    dqRef.setZero();
     genCoord.resize(19);
     genCoord.setZero();
     genVel.resize(18);
@@ -170,11 +172,12 @@ namespace legged
     /* #region: WBC */
     wbc->run(genCoord, genVel);
     tauFF << wbc->getJointTorques()[0], wbc->getJointTorques()[1], wbc->getJointTorques()[2], wbc->getJointTorques()[3];
+    dqRef << wbc->getJointVelDes()[0], wbc->getJointVelDes()[1], wbc->getJointVelDes()[2], wbc->getJointVelDes()[3];
     /* #endregion */
     
     for (int i = 0; i < 12; i++) {   
       // setCommand(pos_des, vel_des, Kp, Kd, tauFF);
-      joints_[i].setCommand(0, 0, 0, 0, tauFF(i));
+      joints_[i].setCommand(0, dqRef(i), 0, 1, tauFF(i));
     }
 
   }

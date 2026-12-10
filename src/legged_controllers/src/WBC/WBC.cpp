@@ -37,6 +37,18 @@ WBC::WBC(Robot* _model, RigidBodyModel<double>* _rigidBodyModel, DesiredStates* 
         tauJoint.push_back(Eigen::Vector3d::Zero());
         tauJoint.push_back(Eigen::Vector3d::Zero());
         tauJoint.push_back(Eigen::Vector3d::Zero());
+
+        dqDes.reserve(4);
+        dqDes.push_back(Eigen::Vector3d::Zero());
+        dqDes.push_back(Eigen::Vector3d::Zero());
+        dqDes.push_back(Eigen::Vector3d::Zero());
+        dqDes.push_back(Eigen::Vector3d::Zero());
+
+        ddqDes.reserve(4);
+        ddqDes.push_back(Eigen::Vector3d::Zero());
+        ddqDes.push_back(Eigen::Vector3d::Zero());
+        ddqDes.push_back(Eigen::Vector3d::Zero());
+        ddqDes.push_back(Eigen::Vector3d::Zero());
 }
 
 WBC::~WBC() {
@@ -79,10 +91,12 @@ void WBC::run(const Eigen::VectorXd& genCoord, const Eigen::VectorXd& genVel) {
     // int qpstatus = wqp->solve();
     if (qpstatus == -1) {
         tauQP = hqp->getSolution().tail(12);
+        duQP = hqp->getSolution().head(18);
         // tauQP = wqp->getSolution().tail(12);
     } else {
         ROS_WARN("Hierarchical QP solver failed in %s", hqp->getLevelName(qpstatus).c_str());
         tauQP = hqp->getSolution().tail(12);
+        duQP = hqp->getSolution().head(18);
         // tauQP = wqp->getSolution().tail(12);
     }
     reportSlacks();
@@ -97,6 +111,16 @@ void WBC::run(const Eigen::VectorXd& genCoord, const Eigen::VectorXd& genVel) {
     tauJoint[1] = tauQP.segment(3,3);
     tauJoint[2] = tauQP.segment(6,3);
     tauJoint[3] = tauQP.segment(9,3);
+
+    ddqDes[0] = duQP.segment(0,3);
+    ddqDes[1] = duQP.segment(3,3);
+    ddqDes[2] = duQP.segment(6,3);
+    ddqDes[3] = duQP.segment(9,3);
+
+    dqDes[0] = lowStates->dqJoint[0] + ddqDes[0]*0.002;
+    dqDes[1] = lowStates->dqJoint[1] + ddqDes[1]*0.002;
+    dqDes[2] = lowStates->dqJoint[2] + ddqDes[2]*0.002;
+    dqDes[3] = lowStates->dqJoint[3] + ddqDes[3]*0.002; 
 }
 
 // Eşitsizliği ihlal edilen (slack > tol) seviyeleri raporlar
