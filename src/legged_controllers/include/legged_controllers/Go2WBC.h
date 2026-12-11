@@ -84,7 +84,7 @@ private:
     Estimator* estimator = nullptr;
     WBC* wbc = nullptr;
 
-    Eigen::VectorXd tauFF, dqRef;
+    Eigen::VectorXd tauFF, qRef,dqRef;
     Eigen::VectorXd genCoord, genVel;
 
     bool dampingMode = false;

@@ -27,6 +27,7 @@ WBC::WBC(Robot* _model, RigidBodyModel<double>* _rigidBodyModel, DesiredStates* 
         hqp = new HierarchicalQP(30);
         wqp = new WeightedQP(30);
         tauQP = Eigen::VectorXd::Zero(12);
+        duQP = Eigen::VectorXd::Zero(18);
 
         xRef = Eigen::VectorXd::Zero(18);
         dxRef = Eigen::VectorXd::Zero(18);
@@ -112,10 +113,10 @@ void WBC::run(const Eigen::VectorXd& genCoord, const Eigen::VectorXd& genVel) {
     tauJoint[2] = tauQP.segment(6,3);
     tauJoint[3] = tauQP.segment(9,3);
 
-    ddqDes[0] = duQP.segment(0,3);
-    ddqDes[1] = duQP.segment(3,3);
-    ddqDes[2] = duQP.segment(6,3);
-    ddqDes[3] = duQP.segment(9,3);
+    ddqDes[0] = duQP.segment(6,3);
+    ddqDes[1] = duQP.segment(9,3);
+    ddqDes[2] = duQP.segment(12,3);
+    ddqDes[3] = duQP.segment(15,3);
 
     dqDes[0] = lowStates->dqJoint[0] + ddqDes[0]*0.002;
     dqDes[1] = lowStates->dqJoint[1] + ddqDes[1]*0.002;
@@ -153,4 +154,9 @@ void WBC::setReferenceStates() {
     dxRef.segment(9,3) = desStates->vFootWorld_des[1]; // Left Front leg velocity in body frame
     dxRef.segment(12,3) = desStates->vFootWorld_des[2]; // Right Back leg velocity in body frame
     dxRef.segment(15,3) = desStates->vFootWorld_des[3]; // Left Back leg velocity in body frame
+
+    ddxRef.segment(6,3) = desStates->aFootWorld_des[0]; // Right Front leg acceleration in body frame
+    ddxRef.segment(9,3) = desStates->aFootWorld_des[1]; // Left Front leg acceleration in body frame
+    ddxRef.segment(12,3) = desStates->aFootWorld_des[2]; // Right Back leg acceleration in body frame
+    ddxRef.segment(15,3) = desStates->aFootWorld_des[3]; // Left Back leg acceleration in body frame
 }

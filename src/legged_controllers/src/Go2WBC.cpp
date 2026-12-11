@@ -49,6 +49,8 @@ namespace legged
     tauFF.setZero();
     dqRef.resize(12);
     dqRef.setZero();
+    qRef.resize(12);
+    qRef.setZero();
     genCoord.resize(19);
     genCoord.setZero();
     genVel.resize(18);
@@ -169,6 +171,17 @@ namespace legged
     // traj->trajGeneration(traj->Vcom_des, traj->pFoot, traj->Pcom_des, estResult.rWorld2Body);
     /* #endregion */
 
+    /* #region: Inverse Kinematics */
+    qRef.segment(0,3) = unitreeGo2->_RF.calcJointPos(desStates.pFoot_des[0]);
+    qRef.segment(3,3) = unitreeGo2->_LF.calcJointPos(desStates.pFoot_des[1]);
+    qRef.segment(6,3) = unitreeGo2->_RB.calcJointPos(desStates.pFoot_des[2]);
+    qRef.segment(9,3) = unitreeGo2->_LB.calcJointPos(desStates.pFoot_des[3]);
+    // dqRef.segment(0,3) = unitreeGo2->_RF.calcJointVel(desStates.vFoot_des[0], qRef.segment(0,3));
+    // dqRef.segment(3,3) = unitreeGo2->_LF.calcJointVel(desStates.vFoot_des[1], qRef.segment(3,3));
+    // dqRef.segment(6,3) = unitreeGo2->_RB.calcJointVel(desStates.vFoot_des[2], qRef.segment(6,3));
+    // dqRef.segment(9,3) = unitreeGo2->_LB.calcJointVel(desStates.vFoot_des[3], qRef.segment(9,3));
+    /* #endregion */
+
     /* #region: WBC */
     wbc->run(genCoord, genVel);
     tauFF << wbc->getJointTorques()[0], wbc->getJointTorques()[1], wbc->getJointTorques()[2], wbc->getJointTorques()[3];
@@ -177,7 +190,12 @@ namespace legged
     
     for (int i = 0; i < 12; i++) {   
       // setCommand(pos_des, vel_des, Kp, Kd, tauFF);
-      joints_[i].setCommand(0, dqRef(i), 0, 1, tauFF(i));
+      if(desStates.contactStates[i/3] == 1) {
+        joints_[i].setCommand(qRef(i), dqRef(i), 0.0, 1.5, tauFF(i));
+      } else {
+        joints_[i].setCommand(qRef(i), dqRef(i), 5.0, 1.5, tauFF(i));
+      }
+      // joints_[i].setCommand(qRef(i), dqRef(i), 5, 1.5, tauFF(i));
     }
 
   }
