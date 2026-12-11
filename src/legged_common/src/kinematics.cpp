@@ -137,11 +137,13 @@ Eigen::Vector3d Leg::calcJointPos(const Eigen::Vector3d& pfoot){
 
     // Knee joint angle
     double Cosq3 = (pfoot(0)*pfoot(0) + pfoot(1)*pfoot(1) + pfoot(2)*pfoot(2) - L2*L2 - L3*L3 - Lf*Lf)/(2*L3*Lf);
+    Cosq3 = std::max(-1.0, std::min(1.0, Cosq3)); 
     double Sinq3 = -sqrt(1-Cosq3*Cosq3);
     double q3 = atan2(Sinq3, Cosq3);
 
     // Thigh joint angle
-    double A = -sqrt(pfoot(1)*pfoot(1) + pfoot(2)*pfoot(2) - L2*L2);
+    // double A = -sqrt(pfoot(1)*pfoot(1) + pfoot(2)*pfoot(2) - L2*L2);
+    double A = -sqrt(std::max(0.0, pfoot(1)*pfoot(1) + pfoot(2)*pfoot(2) - L2*L2));
     double a = L3 + Lf*cos(q3);
     double b = Lf*sin(q3);
     double Cosq2 = (pfoot(0)*b + A*a)/(a*a + b*b);
