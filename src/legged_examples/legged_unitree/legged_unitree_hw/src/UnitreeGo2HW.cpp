@@ -34,7 +34,7 @@ bool UnitreeGo2HW::init(ros::NodeHandle& root_nh, ros::NodeHandle& robot_hw_nh) 
   // robot_hw_nh.getParam("eth_dev", ethDevice_);
 
   // ChannelFactory::Instance()->Init(0, "enx00e04c6819c6");
-  ChannelFactory::Instance()->Init(0, "eno1");
+  ChannelFactory::Instance()->Init(0, "enp45s0");
 
 
   InitLowCmd();
