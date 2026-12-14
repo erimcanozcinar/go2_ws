@@ -241,7 +241,7 @@
     <parent link="trunk"/>
     <child link="RF_hip"/>
     <axis xyz="1 0 0"/>
-    <dynamics damping="0.0" friction="0.0"/>
+    <dynamics damping="0.0" friction="0.0" rotor_inertia="0.000111842" gear_ratio="6.33"/>
     <limit effort="23.7" lower="-1.0472" upper="1.0472" velocity="30.1"/>
   </joint>
   <joint name="RF_hip_rotor_joint" type="fixed">
@@ -294,7 +294,7 @@
     <parent link="RF_hip"/>
     <child link="RF_thigh"/>
     <axis xyz="0 1 0"/>
-    <dynamics damping="0.0" friction="0.0"/>
+    <dynamics damping="0.0" friction="0.0" rotor_inertia="0.000111842" gear_ratio="6.33"/>
     <limit effort="23.7" lower="-1.5708" upper="3.4907" velocity="30.1"/>
   </joint>
   <joint name="RF_thigh_rotor_joint" type="fixed">
@@ -347,7 +347,7 @@
     <parent link="RF_thigh"/>
     <child link="RF_calf"/>
     <axis xyz="0 1 0"/>
-    <dynamics damping="0.0" friction="0.0"/>
+    <dynamics damping="0.0" friction="0.0" rotor_inertia="0.000111842" gear_ratio="9.495"/>
     <limit effort="35.55" lower="-2.7227" upper="-0.83776" velocity="20.06"/>
   </joint>
   <joint name="RF_calf_rotor_joint" type="fixed">
@@ -459,7 +459,7 @@
     <parent link="trunk"/>
     <child link="LF_hip"/>
     <axis xyz="1 0 0"/>
-    <dynamics damping="0.0" friction="0.0"/>
+    <dynamics damping="0.0" friction="0.0" rotor_inertia="0.000111842" gear_ratio="6.33"/>
     <limit effort="23.7" lower="-1.0472" upper="1.0472" velocity="30.1"/>
   </joint>
   <joint name="LF_hip_rotor_joint" type="fixed">
@@ -512,7 +512,7 @@
     <parent link="LF_hip"/>
     <child link="LF_thigh"/>
     <axis xyz="0 1 0"/>
-    <dynamics damping="0.0" friction="0.0"/>
+    <dynamics damping="0.0" friction="0.0" rotor_inertia="0.000111842" gear_ratio="6.33"/>
     <limit effort="23.7" lower="-1.5708" upper="3.4907" velocity="30.1"/>
   </joint>
   <joint name="LF_thigh_rotor_joint" type="fixed">
@@ -565,7 +565,7 @@
     <parent link="LF_thigh"/>
     <child link="LF_calf"/>
     <axis xyz="0 1 0"/>
-    <dynamics damping="0.0" friction="0.0"/>
+    <dynamics damping="0.0" friction="0.0" rotor_inertia="0.000111842" gear_ratio="9.495"/>
     <limit effort="35.55" lower="-2.7227" upper="-0.83776" velocity="20.06"/>
   </joint>
   <joint name="LF_calf_rotor_joint" type="fixed">
@@ -677,7 +677,7 @@
     <parent link="trunk"/>
     <child link="RH_hip"/>
     <axis xyz="1 0 0"/>
-    <dynamics damping="0.0" friction="0.0"/>
+    <dynamics damping="0.0" friction="0.0" rotor_inertia="0.000111842" gear_ratio="6.33"/>
     <limit effort="23.7" lower="-1.0472" upper="1.0472" velocity="30.1"/>
   </joint>
   <joint name="RH_hip_rotor_joint" type="fixed">
@@ -730,7 +730,7 @@
     <parent link="RH_hip"/>
     <child link="RH_thigh"/>
     <axis xyz="0 1 0"/>
-    <dynamics damping="0.0" friction="0.0"/>
+    <dynamics damping="0.0" friction="0.0" rotor_inertia="0.000111842" gear_ratio="6.33"/>
     <limit effort="23.7" lower="-1.5708" upper="3.4907" velocity="30.1"/>
   </joint>
   <joint name="RH_thigh_rotor_joint" type="fixed">
@@ -783,7 +783,7 @@
     <parent link="RH_thigh"/>
     <child link="RH_calf"/>
     <axis xyz="0 1 0"/>
-    <dynamics damping="0.0" friction="0.0"/>
+    <dynamics damping="0.0" friction="0.0" rotor_inertia="0.000111842" gear_ratio="9.495"/>
     <limit effort="35.55" lower="-2.7227" upper="-0.83776" velocity="20.06"/>
   </joint>
   <joint name="RH_calf_rotor_joint" type="fixed">
@@ -895,7 +895,7 @@
     <parent link="trunk"/>
     <child link="LH_hip"/>
     <axis xyz="1 0 0"/>
-    <dynamics damping="0.0" friction="0.0"/>
+    <dynamics damping="0.0" friction="0.0" rotor_inertia="0.000111842" gear_ratio="6.33"/>
     <limit effort="23.7" lower="-1.0472" upper="1.0472" velocity="30.1"/>
   </joint>
   <joint name="LH_hip_rotor_joint" type="fixed">
@@ -948,7 +948,7 @@
     <parent link="LH_hip"/>
     <child link="LH_thigh"/>
     <axis xyz="0 1 0"/>
-    <dynamics damping="0.0" friction="0.0"/>
+    <dynamics damping="0.0" friction="0.0" rotor_inertia="0.000111842" gear_ratio="6.33"/>
     <limit effort="23.7" lower="-1.5708" upper="3.4907" velocity="30.1"/>
   </joint>
   <joint name="LH_thigh_rotor_joint" type="fixed">
@@ -1001,7 +1001,7 @@
     <parent link="LH_thigh"/>
     <child link="LH_calf"/>
     <axis xyz="0 1 0"/>
-    <dynamics damping="0.0" friction="0.0"/>
+    <dynamics damping="0.0" friction="0.0" rotor_inertia="0.000111842" gear_ratio="9.495"/>
     <limit effort="35.55" lower="-2.7227" upper="-0.83776" velocity="20.06"/>
   </joint>
   <joint name="LH_calf_rotor_joint" type="fixed">
