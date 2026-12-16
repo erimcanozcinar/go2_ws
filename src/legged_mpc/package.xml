@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<package format="2">
+  <name>legged_mpc</name>
+  <version>0.0.1</version>
+  <description>Single rigid body MPC for Go2 built on the OCS2 core (SQP + HPIPM), without Pinocchio.</description>
+  <maintainer email="erimcanozcinar@todo.todo">erimcanozcinar</maintainer>
+  <license>TODO</license>
+
+  <buildtool_depend>catkin</buildtool_depend>
+
+  <depend>ocs2_core</depend>
+  <depend>ocs2_oc</depend>
+  <depend>ocs2_mpc</depend>
+  <depend>ocs2_sqp</depend>
+  <depend>ocs2_robotic_tools</depend>
+  <depend>legged_common</depend>
+  <depend>legged_trajectory</depend>
+</package>

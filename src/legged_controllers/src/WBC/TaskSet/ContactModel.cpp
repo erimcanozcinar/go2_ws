@@ -1,7 +1,7 @@
 #include "legged_controllers/WBC/TaskSet/ContactModel.hpp"
 #include "legged_common/matTools.hpp"
 
-ContactModel::ContactModel(Robot* _model, RobotStates* _lowStates, EstimatorData* _estData)
+ContactModel::ContactModel(Robot<double>* _model, RobotStates* _lowStates, EstimatorData* _estData)
     : lowStates(_lowStates), est(_estData), legs{&_model->_RF, &_model->_LF, &_model->_RB, &_model->_LB} {
     for(int i = 0; i < nLeg; i++) {
         JcLeg[i] = Eigen::MatrixXd::Zero(3, nu);
@@ -20,11 +20,11 @@ void ContactModel::update(const std::array<int, 4>& contactStates) {
         const Eigen::Matrix3d dJleg = legs[i]->calcLegJacDot(lowStates->qJoint[i], lowStates->dqJoint[i]);
 
         JcLeg[i].setZero();
-        JcLeg[i].block<3,3>(0, 0) = -vec2SkewSym(est->rBody2World*est->pFootBody[i]);
+        JcLeg[i].block<3,3>(0, 0) = -vec2SkewSym<double>(est->rBody2World*est->pFootBody[i]);
         JcLeg[i].block<3,3>(0, 3) = Eigen::Matrix3d::Identity();
         JcLeg[i].block<3,3>(0, 6 + 3*i) = est->rBody2World*Jleg;
 
-        dJcLeg[i].block<3,3>(0, 0) = -vec2SkewSym(est->omegaWorld.cross(est->rBody2World*est->pFootBody[i]) + est->rBody2World*est->vFootBody[i]);
+        dJcLeg[i].block<3,3>(0, 0) = -vec2SkewSym<double>(est->omegaWorld.cross(est->rBody2World*est->pFootBody[i]) + est->rBody2World*est->vFootBody[i]);
         dJcLeg[i].block<3,3>(0, 3) = Eigen::Matrix3d::Zero();
         dJcLeg[i].block<3,3>(0, 6 + 3*i) = est->rBody2World*dJleg + est->drBody2World*Jleg;
 

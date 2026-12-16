@@ -33,8 +33,6 @@ include_directories(
 )
 
 add_library(${PROJECT_NAME}
-        src/kinematics.cpp
-        src/matTools.cpp
         src/GamePad.cpp
 )
 
@@ -70,7 +68,10 @@ install(
 install(
         DIRECTORY include/${PROJECT_NAME}/
         DESTINATION ${CATKIN_PACKAGE_INCLUDE_DESTINATION}
-        FILES_MATCHING PATTERN "*.h"
+        FILES_MATCHING
+        PATTERN "*.h"
+        PATTERN "*.hpp"
+        PATTERN "*.hxx"
 )
 
 install(PROGRAMS scripts/generate_urdf.sh

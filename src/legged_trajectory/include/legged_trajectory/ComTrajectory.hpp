@@ -13,6 +13,9 @@ class ComTrajectory {
         ComTrajectory(double  _dt = 0.001);
         void comTrajPlanner(Eigen::Vector2d cmdVel, Eigen::Vector2d Vel, double cmdHeight, double stancePeriod);
         void calcStride(Eigen::Vector3d cmdVel, Eigen::Vector2d Vel, double swingTimeRemaining, double stancePeriod);
+        // Stride formula used by calcStride (pure; also used by the horizon preview). cmdVel(2) = yaw rate command.
+        static Eigen::Vector3d strideFormula(const Eigen::Vector3d& cmdVel, const Eigen::Vector2d& Vel, double swingTimeRemaining,
+                                             double stancePeriod, double zCom);
         double getFootHeight() const { return Fh; }
         Eigen::Vector3d getComPos() const { return comPos; }
         Eigen::Vector3d getComVel() const { return comVel; }

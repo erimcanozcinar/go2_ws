@@ -81,7 +81,7 @@ class Estimator {
     BaseOrientationEstimator baseOrientationEstimator;
     EstimatorData result;
     
-    Estimator(Robot* model, double dT = 0.001);
+    Estimator(Robot<double>* model, double dT = 0.001);
     ~Estimator();
     Quat orientationOffset(const Quat& q_imu);
     void run(const RobotStates& _lowStates, const std::array<int, 4>& contact_states);
@@ -90,7 +90,7 @@ class Estimator {
     
     private:
     double dt;
-    Robot* _model;
+    Robot<double>* _model;
 
     bool first = true;
     Quat _ori_ini_inv;    
@@ -102,7 +102,7 @@ class Estimator {
     std::array<Eigen::Vector3d, 4> pFoot2Body, vFoot2Body;
     std::array<Eigen::Vector3d, 4> pFoot2Body_alignedWorldFrame, vFoot2Body_alignedWorldFrame;
 
-    void calcForwardKinematics(Robot* _model, const RobotStates& _lowStates);
+    void calcForwardKinematics(Robot<double>* _model, const RobotStates& _lowStates);
 };
 
 #endif

@@ -16,6 +16,8 @@
     <depend>legged_interface</depend>
     <depend>legged_estimator</depend>
     <depend>legged_trajectory</depend>
+    <depend>legged_mpc</depend>
+    <depend>roslib</depend>
     <depend>legged_wbc</depend>
 
     <depend>controller_interface</depend>

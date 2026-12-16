@@ -7,37 +7,48 @@
 
 enum class FrameType { HIP, BASE };
 
+// Leg and robot kinematics for a generic scalar: double in the controller, ocs2::ad_scalar_t (CppAD) in the MPC.
+template <typename SCALAR>
 class Leg
 {
+    public:
+    using Vec3 = Eigen::Matrix<SCALAR, 3, 1>;
+    using Mat3 = Eigen::Matrix<SCALAR, 3, 3>;
+
     private:
 
-    double _abadLinkLength, _thighLinkLength, _calfLinkLength;
+    SCALAR _abadLinkLength, _thighLinkLength, _calfLinkLength;
 
     public:
     int _xSign, _ySign;
-    Eigen::Vector3d pHipAA, pHipFE, pKneeFE, pFootEnd;
-    Eigen::Vector3d footPosNormalStand, footPosBodyNormalStand, footFrameBody;
-    Eigen::Vector3d pHip2Body;
+    Vec3 pHipAA, pHipFE, pKneeFE, pFootEnd;
+    Vec3 footPosNormalStand, footPosBodyNormalStand, footFrameBody;
+    Vec3 pHip2Body;
 
     Leg(int leg);
-    Eigen::Vector3d calcFootPos(const Eigen::Vector3d& Q, FrameType frame);
-    Eigen::Vector3d calcFootVel(const Eigen::Vector3d& Q, const Eigen::Vector3d& dQ);
-    Eigen::Matrix3d calcLegJac(const Eigen::Vector3d& q);
-    Eigen::Matrix3d calcLegJacDot(const Eigen::Vector3d& q, const Eigen::Vector3d& dq);
-    Eigen::Vector3d calcJointPos(const Eigen::Vector3d& pfoot);
-    Eigen::Vector3d calcJointVel(const Eigen::Vector3d& vfoot, const Eigen::Vector3d& q);
+    Vec3 calcFootPos(const Vec3& Q, FrameType frame);
+    Vec3 calcFootVel(const Vec3& Q, const Vec3& dQ);
+    Mat3 calcLegJac(const Vec3& q);
+    Mat3 calcLegJacDot(const Vec3& q, const Vec3& dq);
+    Vec3 calcJointPos(const Vec3& pfoot);
+    Vec3 calcJointVel(const Vec3& vfoot, const Vec3& q);
 
 };
 
-class Robot 
+template <typename SCALAR>
+class Robot
 {
-    private:
     public:
-        Leg _LF, _RF, _LB, _RB;
+        using Vec3 = Eigen::Matrix<SCALAR, 3, 1>;
+        using Mat3 = Eigen::Matrix<SCALAR, 3, 3>;
+
+        Leg<SCALAR> _LF, _RF, _LB, _RB;
 
         Robot();
         ~Robot(){}
-        Eigen::Matrix3d calcBodyJac(const Eigen::Vector3d& rpy);
+        Mat3 calcBodyJac(const Vec3& rpy);
 };
+
+#include "legged_common/kinematics.hxx"
 
 #endif

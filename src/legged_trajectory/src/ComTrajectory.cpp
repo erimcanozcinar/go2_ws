@@ -22,10 +22,16 @@ void ComTrajectory::comTrajPlanner(Eigen::Vector2d cmdVel, Eigen::Vector2d Vel, 
 }
 
 void ComTrajectory::calcStride(Eigen::Vector3d cmdVel, Eigen::Vector2d Vel, double swingTimeRemaining, double stancePeriod) {
-    Str(0) = Vel(0)*swingTimeRemaining + Vel(0)*stancePeriod*0.5 + 0.03*(Vel(0)-cmdVel(0)) + (0.5*zCom/9.81)*(Vel(1)*cmdVel(2));
-    Str(1) = Vel(1)*swingTimeRemaining + Vel(1)*stancePeriod*0.5 + 0.03*(Vel(1)-cmdVel(1)) + (0.5*zCom/9.81)*(-Vel(0)*cmdVel(2));
-    Str(2) = 0.0;
+    Str = strideFormula(cmdVel, Vel, swingTimeRemaining, stancePeriod, zCom);
 
     // Str(0) = fminf(fmaxf(Str(0), -0.5), 0.5);
     // Str(1) = fminf(fmaxf(Str(1), -0.5), 0.5);
+}
+Eigen::Vector3d ComTrajectory::strideFormula(const Eigen::Vector3d& cmdVel, const Eigen::Vector2d& Vel, double swingTimeRemaining,
+                                             double stancePeriod, double zCom) {
+    Eigen::Vector3d Str;
+    Str(0) = Vel(0)*swingTimeRemaining + Vel(0)*stancePeriod*0.5 + 0.03*(Vel(0)-cmdVel(0)) + (0.5*zCom/9.81)*(Vel(1)*cmdVel(2));
+    Str(1) = Vel(1)*swingTimeRemaining + Vel(1)*stancePeriod*0.5 + 0.03*(Vel(1)-cmdVel(1)) + (0.5*zCom/9.81)*(-Vel(0)*cmdVel(2));
+    Str(2) = 0.0;
+    return Str;
 }

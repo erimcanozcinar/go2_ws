@@ -13,7 +13,7 @@ class ContactModel {
     static constexpr int nLeg = 4;
     static constexpr int nu = 18;
 
-    explicit ContactModel(Robot* _model, RobotStates* _lowStates, EstimatorData* _estData);
+    explicit ContactModel(Robot<double>* _model, RobotStates* _lowStates, EstimatorData* _estData);
 
     void update(const std::array<int, 4>& contactStates);
 
@@ -32,7 +32,7 @@ class ContactModel {
     RobotStates* lowStates;
     EstimatorData* est;
 
-    std::array<Leg*, nLeg> legs;
+    std::array<Leg<double>*, nLeg> legs;
     std::array<bool, nLeg> contact{};
     std::vector<int> stance;
 

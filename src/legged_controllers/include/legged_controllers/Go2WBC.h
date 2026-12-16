@@ -31,6 +31,8 @@
 #include "legged_estimator/StateEstimator.hpp"
 #include "legged_controllers/WBC/WBC.hpp"
 #include "rbdyn/RigidBodyModel.hpp"
+#include "legged_trajectory/TrajectoryPreview.hpp"
+#include "legged_mpc/MpcBridge.h"
 
 #include <cassert>
 #include <ctime>
@@ -55,6 +57,7 @@ public:
     bool init(hardware_interface::RobotHW* robot_hw, ros::NodeHandle &n);
     void update(const ros::Time& time, const ros::Duration& dt);
     void starting(const ros::Time& time);
+    void stopping(const ros::Time& time);
 
     std::vector< std::string > joint_names_;
 
@@ -79,13 +82,24 @@ private:
     EstimatorData estResult;
     DesiredStates desStates;
     
-    Robot* unitreeGo2 = nullptr;
+    Robot<double>* unitreeGo2 = nullptr;
     Trajectory* traj = nullptr;    
     Estimator* estimator = nullptr;
     WBC* wbc = nullptr;
 
     Eigen::VectorXd tauFF, qRef,dqRef;
     Eigen::VectorXd genCoord, genVel;
+
+    bool useMpc = false;    // ROS param "use_mpc" of the controller (default false)
+
+    // MPC bridge (created when use_mpc is true): the SRB MPC runs in its own thread, follows the trajectory layer
+    // and gives the WBC its base references and contact forces; safety fallback to the old behaviour per tick.
+    double mpcMaxSolutionAge = 0.1;                       // [s] older solutions are treated as invalid
+    std::unique_ptr<legged_mpc::MpcBridge> mpcBridge;
+    PreviewSnapshot mpcSnapshot;
+    legged_mpc::MpcBridge::BaseReference mpcRef;
+    bool mpcFallback = false;          // use_mpc: last tick ran the old behaviour
+    ros::Time mpcLastWarn;
 
     bool dampingMode = false;
     bool first = false;

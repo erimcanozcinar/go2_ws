@@ -15,6 +15,8 @@ find_package(catkin REQUIRED
         #legged_wbc
         legged_estimator
         legged_trajectory
+        legged_mpc
+        roslib
         controller_interface
         #ocs2_legged_robot_ros
         #ocs2_self_collision_visualization
@@ -51,6 +53,7 @@ catkin_package(
         #legged_wbc
         legged_estimator
         legged_trajectory
+        legged_mpc
         controller_interface
         #ocs2_legged_robot_ros
         #ocs2_self_collision_visualization

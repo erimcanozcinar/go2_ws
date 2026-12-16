@@ -39,7 +39,7 @@ struct LegPhase {
 
 class Gait {
 public:
-    Gait(double dt_ = 0.001);
+    Gait(double dt_ = 0.001, bool verbose = true);   // verbose=false: no console output (e.g. preview copies)
 
     // Call every control tick, also in STAND. Order: switchGait(request) then run().
     void switchGait(int newGait);   // only stores the request; run() applies it at a safe instant

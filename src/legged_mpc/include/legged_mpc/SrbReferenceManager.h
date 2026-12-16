@@ -1,0 +1,49 @@
+#pragma once
+
+#include <functional>
+
+#include <ocs2_core/thread_support/BufferedValue.h>
+#include <ocs2_oc/synchronized_module/ReferenceManager.h>
+
+#include "legged_mpc/FootholdPlan.h"
+#include "legged_mpc/SrbDefinitions.h"
+
+namespace legged_mpc {
+
+/**
+ * Reference manager holding the three solver-synchronized references: target trajectories, mode schedule
+ * (contact schedule, mode = contact mask) and the foothold plan. All three are buffered: setters may be called
+ * from any thread, the solver swaps them in preSolverRun() so they never change during a solve.
+ *
+ * An optional callback runs inside preSolverRun() (MPC thread), after the buffers are swapped; it may overwrite
+ * the three references in place (used later to build the horizon preview from a control-thread snapshot).
+ */
+class SrbReferenceManager : public ocs2::ReferenceManager {
+ public:
+  using UpdateCallback = std::function<void(ocs2::scalar_t initTime, ocs2::scalar_t finalTime, const ocs2::vector_t& initState,
+                                            ocs2::TargetTrajectories& targetTrajectories, ocs2::ModeSchedule& modeSchedule,
+                                            FootholdPlan& footholdPlan)>;
+
+  SrbReferenceManager(ocs2::TargetTrajectories initialTargetTrajectories, ocs2::ModeSchedule initialModeSchedule,
+                      FootholdPlan initialFootholdPlan);
+  ~SrbReferenceManager() override = default;
+
+  void setFootholdPlan(const FootholdPlan& plan) { footholdPlan_.setBuffer(plan); }
+  void setFootholdPlan(FootholdPlan&& plan) { footholdPlan_.setBuffer(std::move(plan)); }
+  const FootholdPlan& getFootholdPlan() const { return footholdPlan_.get(); }
+
+  void setUpdateCallback(UpdateCallback callback) { updateCallback_ = std::move(callback); }
+
+  size_t getModeAtTime(ocs2::scalar_t time) const { return getModeSchedule().modeAtTime(time); }
+  bool isInContact(size_t leg, ocs2::scalar_t time) const { return ((getModeAtTime(time) >> leg) & 1u) != 0; }
+
+ protected:
+  void modifyReferences(ocs2::scalar_t initTime, ocs2::scalar_t finalTime, const ocs2::vector_t& initState,
+                        ocs2::TargetTrajectories& targetTrajectories, ocs2::ModeSchedule& modeSchedule) override;
+
+ private:
+  ocs2::BufferedValue<FootholdPlan> footholdPlan_;
+  UpdateCallback updateCallback_;
+};
+
+}  // namespace legged_mpc

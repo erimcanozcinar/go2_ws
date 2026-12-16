@@ -93,9 +93,8 @@ void Trajectory::trajGeneration() {
             // p0[i] = p0[i];
         } else {
             comTraj.calcStride(Vcmd, _est->vWorld.head(2), gait->getTimeSwingRemaining(i), gait->getStancePeriod(i));
-            pRobotFrame[i](1) += 0.2*yShift[i]*jStick->vBody(0); 
-            pYawCorrected[i] = RotateYaw(jStick->wBody(2)*gait->getStancePeriod(i)/2)*pRobotFrame[i];
-            pf[i] = _est->pos + RotateYaw(_est->rpy(2))*(pYawCorrected[i]) + comTraj.getStrideLength();
+            pf[i] = swingFootTarget(pRobotFrame[i], pYawCorrected[i], yShift[i], jStick->vBody(0), jStick->wBody(2),
+                                    gait->getStancePeriod(i), _est->pos, _est->rpy(2), comTraj.getStrideLength());
             pf[i](2) = p0[i](2);
             const double sEff = (gait->getPhaseSwing(i) - s0) / (1.0 - s0);
             footSwingTraj[i].footStepPlanner(sEff, p0[i], pf[i], comTraj.getFootHeight());
@@ -149,4 +148,35 @@ Eigen::Vector2d Trajectory::slopeEstimation() {
     a = (W.transpose()*W).inverse()*W.transpose()*pfz;
     // std::cout << "Roll: " << atan2(a(2),1) << " Pitch: " << atan2(-a(1),1) << std::endl;
     return Eigen::Vector2d(atan2(a(2),1), atan2(-a(1),1));
+}
+
+Eigen::Vector3d Trajectory::swingFootTarget(Eigen::Vector3d& pRobotFrame, Eigen::Vector3d& pYawCorrected, double yShift,
+                                            double vBodyCmdX, double wzCmd, double stancePeriod,
+                                            const Eigen::Vector3d& basePos, double yaw, const Eigen::Vector3d& stride) {
+    pRobotFrame(1) += 0.2*yShift*vBodyCmdX;
+    pYawCorrected = RotateYaw(wzCmd*stancePeriod/2)*pRobotFrame;
+    return basePos + RotateYaw(yaw)*(pYawCorrected) + stride;
+}
+
+void Trajectory::getPreviewSnapshot(PreviewSnapshot& snapshot, double time) const {
+    snapshot.time = time;
+    snapshot.dT = dT;
+    snapshot.gait = *gait;
+    snapshot.pos = _est->pos;
+    snapshot.vWorld = _est->vWorld;
+    snapshot.rBody2World = _est->rBody2World;
+    snapshot.yaw = _est->rpy(2);
+    snapshot.posDes = _desiredStates.pos_des;
+    snapshot.rpyDes = _desiredStates.rpy_des;
+    snapshot.vBodyCmd = jStick->vBody;
+    snapshot.wzCmd = jStick->wBody(2);
+    snapshot.contact = conState;
+    const Eigen::Vector3d footFrame[4] = {_RF.footFrameBody, _LF.footFrameBody, _RB.footFrameBody, _LB.footFrameBody};
+    for (int i = 0; i < 4; i++) {
+        snapshot.pFootMeasured[i] = _est->pos + _est->rBody2World*(pHip[i] + _est->pFoot[i]);
+        snapshot.p0[i] = p0[i];
+        snapshot.pf[i] = pf[i];
+        snapshot.footFrameBody[i] = footFrame[i];
+        snapshot.yShift[i] = yShift[i];
+    }
 }

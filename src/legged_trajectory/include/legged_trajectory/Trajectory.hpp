@@ -8,8 +8,9 @@
 #include "legged_trajectory/FootSwingTrajectory.hpp"
 #include "legged_common/kinematics.hpp"
 #include "legged_common/DataTypes.hpp"
+#include "legged_trajectory/TrajectoryPreview.hpp"
 
-class Trajectory : public Robot {
+class Trajectory : public Robot<double> {
     private:
     DesiredStates _desiredStates;
     EstimatorData* _est;
@@ -45,6 +46,16 @@ class Trajectory : public Robot {
     Trajectory(EstimatorData* _estData, double _dT = 0.001);
     void trajGeneration();
     DesiredStates getDesiredStates() {return _desiredStates;}
+
+    // Read-only snapshot for the horizon preview (see TrajectoryPreview.hpp). Call after trajGeneration().
+    // No heap allocation.
+    void getPreviewSnapshot(PreviewSnapshot& snapshot, double time) const;
+
+    // Swing foot target of the heuristic step planner (used by trajGeneration() and by the preview).
+    // pRobotFrame: nominal foothold in body frame, modified in place by the lateral shift; pYawCorrected: output.
+    static Eigen::Vector3d swingFootTarget(Eigen::Vector3d& pRobotFrame, Eigen::Vector3d& pYawCorrected, double yShift,
+                                           double vBodyCmdX, double wzCmd, double stancePeriod,
+                                           const Eigen::Vector3d& basePos, double yaw, const Eigen::Vector3d& stride);
 };
 
 /* Declerations */

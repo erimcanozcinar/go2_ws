@@ -25,17 +25,27 @@
 
 class WBC {
     public:
-    WBC(Robot* _model, RigidBodyModel<double>* _rigidBodyModel, DesiredStates* _desiredStates, EstimatorData* _estData, RobotStates* _lowStates);
+    WBC(Robot<double>* _model, RigidBodyModel<double>* _rigidBodyModel, DesiredStates* _desiredStates, EstimatorData* _estData, RobotStates* _lowStates);
     ~WBC();
     void run(const Eigen::VectorXd& genCoord, const Eigen::VectorXd& genVel);
     std::vector<Eigen::Vector3d> getJointTorques() { return tauJoint; }
     std::vector<Eigen::Vector3d> getJointVelDes() { return dqDes; }
 
+    // MPC mode (use_mpc). Off by default; when off the WBC behaves exactly as before.
+    // When on: the base acceleration feedforward (aWorld_des, domegaWorld_des) and vWorld_des.z are used,
+    // and the contact force task tracks the forces given with setDesiredContactForces().
+    // May be switched at run time (MPC safety fallback): switching off clears the desired contact forces
+    // (lambda_des = 0) and the base acceleration feedforward.
+    void setUseMpc(bool flag);
+    bool getUseMpc() const { return useMpc; }
+    // Desired contact forces, world frame, legs RF, LF, RH, LH (only used in MPC mode; ignored otherwise)
+    void setDesiredContactForces(const std::array<Eigen::Vector3d, 4>& forces);
+
     private:
     void setReferenceStates();
     void reportSlacks();
 
-    Robot* model;
+    Robot<double>* model;
     RigidBodyModel<double>* rbModel;
     DesiredStates* desStates;
     EstimatorData* estData;
@@ -61,6 +71,8 @@ class WBC {
     std::vector<Eigen::Vector3d> tauJoint, dqDes, ddqDes;
 
     double slackWarnTol = 1e-3;     // bu değerin üstündeki slack normu loglanır
+
+    bool useMpc = false;
 };
 
 #endif

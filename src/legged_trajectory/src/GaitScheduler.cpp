@@ -1,8 +1,8 @@
 #include "legged_trajectory/GaitScheduler.hpp"
 #include <iostream>
 
-Gait::Gait(double dt_) : dt(dt_) {
-    std::cout << "Sampling rate of Gait Scheduler: " << 1/dt << " Hz" << std::endl;
+Gait::Gait(double dt_, bool verbose) : dt(dt_) {
+    if (verbose) std::cout << "Sampling rate of Gait Scheduler: " << 1/dt << " Hz" << std::endl;
     //            type       name         period stance  offsets RF   LF   RB   LB
     gaits[STAND]     = {STAND,     "Stand",     0.50, 1.00, {0.0, 0.0, 0.0, 0.0}};
     gaits[TROT_WALK] = {TROT_WALK, "Trot Walk", 0.56, 0.60, {0.0, 0.5, 0.5, 0.0}};

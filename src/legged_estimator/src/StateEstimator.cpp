@@ -133,7 +133,7 @@ void BaseOrientationEstimator::predict(const Eigen::Vector3d& imu_gyro, const Qu
 
 
 
-Estimator::Estimator(Robot* model, double dT) : dt(dT), _model(model) {
+Estimator::Estimator(Robot<double>* model, double dT) : dt(dT), _model(model) {
     std::cout << "Sampling rate of state estimator: " << 1/dt << " Hz" << std::endl;
     basePosVelEstimator = BasePosVelEstimator(dt);
     baseOrientationEstimator = BaseOrientationEstimator(dt);
@@ -170,7 +170,7 @@ Quat Estimator::orientationOffset(const Quat& q_imu) {
         Eigen::Vector3d rpy_ini = quatToRPY(q_imu);
         rpy_ini[0] = 0;
         rpy_ini[1] = 0;
-        _ori_ini_inv = rpyToQuat(-rpy_ini);
+        _ori_ini_inv = rpyToQuat<double>(-rpy_ini);
         first = false;
     }
     return quatProduct(_ori_ini_inv, q_imu);
@@ -213,7 +213,7 @@ void Estimator::run(const RobotStates& _lowStates, const std::array<int, 4> &con
     result.vFootBody = vFoot2Body;
 }
 
-void Estimator::calcForwardKinematics(Robot* _model, const RobotStates& _lowStates) {
+void Estimator::calcForwardKinematics(Robot<double>* _model, const RobotStates& _lowStates) {
     for(int i = 0; i < 3; i++) {
         ddqJoint[0](i) = Numdiff(_lowStates.dqJoint[0](i), prev_dqJoint[0](i), dt);
         ddqJoint[1](i) = Numdiff(_lowStates.dqJoint[1](i), prev_dqJoint[1](i), dt);

@@ -141,7 +141,9 @@ add_library(${PROJECT_NAME}
   src/FootSwingTrajectory.cpp
   src/GaitScheduler.cpp
   src/Trajectory.cpp
+  src/TrajectoryPreview.cpp
 )
+target_link_libraries(${PROJECT_NAME} ${catkin_LIBRARIES})
 
 ## Add cmake target dependencies of the library
 ## as an example, code may need to be generated before libraries

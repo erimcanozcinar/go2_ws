@@ -1,6 +1,6 @@
 #include "legged_controllers/WBC/WBC.hpp"
 
-WBC::WBC(Robot* _model, RigidBodyModel<double>* _rigidBodyModel, DesiredStates* _desiredStates, EstimatorData* _estData, RobotStates* _lowStates)
+WBC::WBC(Robot<double>* _model, RigidBodyModel<double>* _rigidBodyModel, DesiredStates* _desiredStates, EstimatorData* _estData, RobotStates* _lowStates)
     : model(_model), rbModel(_rigidBodyModel), desStates(_desiredStates), estData(_estData), lowStates(_lowStates) {
         _contacts = new ContactModel(model, lowStates, estData);
         _dynamicsTask = new DynamicsTask(rbModel, _contacts);
@@ -66,6 +66,21 @@ WBC::~WBC() {
     delete hqp;
     delete wqp;
     _tasks.clear();
+}
+
+void WBC::setUseMpc(bool flag) {
+    if (useMpc && !flag) {
+        std::array<Eigen::Vector3d, 4> zero;
+        for (auto& f : zero) f.setZero();
+        static_cast<ContactForceTask*>(_contactForceTask)->setDesiredForces(zero);
+        ddxRef.segment(0,6).setZero();
+    }
+    useMpc = flag;
+}
+
+void WBC::setDesiredContactForces(const std::array<Eigen::Vector3d, 4>& forces) {
+    if (!useMpc) return;   // without MPC the contact force task keeps lambda_des = 0
+    static_cast<ContactForceTask*>(_contactForceTask)->setDesiredForces(forces);
 }
 
 void WBC::run(const Eigen::VectorXd& genCoord, const Eigen::VectorXd& genVel) {
@@ -148,13 +163,23 @@ void WBC::setReferenceStates() {
     xRef.segment(12,3) = desStates->pFootWorld_des[2]; // Right Back leg pos in body frame
     xRef.segment(15,3) = desStates->pFootWorld_des[3]; // Left Back leg pos in body frame
 
-    dxRef.segment(0,3) << desStates->vWorld_des(0), desStates->vWorld_des(1), 0.0; // vel
+    if (useMpc) {
+        dxRef.segment(0,3) = desStates->vWorld_des; // vel (z kept: MPC plans the vertical motion)
+    } else {
+        dxRef.segment(0,3) << desStates->vWorld_des(0), desStates->vWorld_des(1), 0.0; // vel
+    }
     dxRef.segment(3,3) = desStates->omegaWorld_des; // angular vel
     dxRef.segment(6,3) = desStates->vFootWorld_des[0]; // Right Front leg velocity in body frame
     dxRef.segment(9,3) = desStates->vFootWorld_des[1]; // Left Front leg velocity in body frame
     dxRef.segment(12,3) = desStates->vFootWorld_des[2]; // Right Back leg velocity in body frame
     dxRef.segment(15,3) = desStates->vFootWorld_des[3]; // Left Back leg velocity in body frame
 
+    // Base acceleration feedforward, only in MPC mode (otherwise ddxRef(0:6) stays 0).
+    // Order as xRef/dxRef: [linear (BasePosTask, world, base frame origin); angular (BaseOriTask, world)]
+    if (useMpc) {
+        ddxRef.segment(0,3) = desStates->aWorld_des;
+        ddxRef.segment(3,3) = desStates->domegaWorld_des;
+    }
     ddxRef.segment(6,3) = desStates->aFootWorld_des[0]; // Right Front leg acceleration in body frame
     ddxRef.segment(9,3) = desStates->aFootWorld_des[1]; // Left Front leg acceleration in body frame
     ddxRef.segment(12,3) = desStates->aFootWorld_des[2]; // Right Back leg acceleration in body frame
