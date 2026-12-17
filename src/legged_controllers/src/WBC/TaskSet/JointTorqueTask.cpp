@@ -5,7 +5,7 @@
 JointTorqueTask::JointTorqueTask(const Eigen::Vector3d& tauMaxLeg)
     : Task({0, nVar}, "JointTorqueTask") {
     TK::Dt = Eigen::MatrixXd::Zero(nTau, nVar);
-    TK::Dt.rightCols(nTau).setIdentity();
+    TK::Dt.middleCols(nu, nTau).setIdentity();
 
     const Eigen::VectorXd tauMax = tauMaxLeg.cwiseAbs().replicate(4, 1);
     setTorqueLimits(-tauMax, tauMax);

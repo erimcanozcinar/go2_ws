@@ -3,17 +3,8 @@
 #include <cassert>
 #include <qpOASES.hpp>
 
-namespace {
-// Sınırı kaydırır, ±INFTY değerlerini korur
-inline double shifted(double bnd, double shift) {
-    if(bnd >= qpOASES::INFTY) return qpOASES::INFTY;
-    if(bnd <= -qpOASES::INFTY) return -qpOASES::INFTY;
-    return bnd - shift;
-}
-}
-
-FrictionConeTask::FrictionConeTask(DynamicsTask* _dynamicsTask, ContactModel* _contacts, double _mu)
-    : Task({0, nVar}, "FrictionConeTask"), dyn(_dynamicsTask), contacts(_contacts),
+FrictionConeTask::FrictionConeTask(ContactModel* _contacts, double _mu)
+    : Task({0, nVar}, "FrictionConeTask"), contacts(_contacts),
       mu(_mu), fMin(0.0), fMax(158.6) {
     assert(mu > 0.0);
     updateConeMatrix();
@@ -49,33 +40,21 @@ void FrictionConeTask::updateConeMatrix() {
 }
 
 void FrictionConeTask::calcTaskInequality() {
-    const int nc = contacts->getNumContacts();
-    const Eigen::MatrixXd& Alambda = dyn->getForceMap();    // 3nc x 30
-    const Eigen::VectorXd& blambda = dyn->getForceBias();   // 3nc
-    assert(Alambda.rows() == 3*nc && blambda.size() == 3*nc);
-
-    // Bacak i -> satır bloğu 5i (sabit). λ ise sadece yerdeki bacaklar için,
-    // getStanceLegs() sırasıyla (artan bacak indeksi) yığılı: k. yere basan bacak -> λ satırı 3k
-    int k = 0;
+    // Bacak i -> satır bloğu 5i (sabit), kuvvet sütunları 30 + 3i:  lbLeg <= C f_i <= ubLeg
     for(int i = 0; i < ContactModel::nLeg; i++) {
-        auto D  = TK::Dt.middleRows(nRowLeg*i, nRowLeg);
+        auto D  = TK::Dt.block(nRowLeg*i, nu + nTau + 3*i, nRowLeg, 3);
         auto lb = TK::lbt.segment(nRowLeg*i, nRowLeg);
         auto ub = TK::ubt.segment(nRowLeg*i, nRowLeg);
 
         if(contacts->isStance(i)) {
-            D.noalias() = C*Alambda.middleRows(3*k, 3);
-            const Eigen::Matrix<double, nRowLeg, 1> Cb = C*blambda.segment<3>(3*k);
-            for(int r = 0; r < nRowLeg; r++) {
-                lb(r) = shifted(lbLeg(r), Cb(r));
-                ub(r) = shifted(ubLeg(r), Cb(r));
-            }
-            k++;
+            D = C;
+            lb = lbLeg;
+            ub = ubLeg;
         } else {
-            // Havadaki bacak: etkisiz satır (-INF <= 0 <= INF her zaman sağlanır)
+            // Havadaki bacak: etkisiz satır (-INF <= 0 <= INF her zaman sağlanır); f_i = 0 ContactTask'ta
             D.setZero();
             lb.setConstant(-qpOASES::INFTY);
             ub.setConstant( qpOASES::INFTY);
         }
     }
-    assert(k == nc);
 }

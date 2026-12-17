@@ -6,12 +6,12 @@ WBC::WBC(Robot<double>* _model, RigidBodyModel<double>* _rigidBodyModel, Desired
         _dynamicsTask = new DynamicsTask(rbModel, _contacts);
         _contactTask = new ContactTask(_contacts);
         _jointTorqueTask = new JointTorqueTask();
-        _frictionConeTask = new FrictionConeTask(_dynamicsTask, _contacts, 0.6);
+        _frictionConeTask = new FrictionConeTask(_contacts, 0.6);
         _baseAccelTask = new BaseAccelTask(rbModel, estData);
         _basePosTask = new BasePosTask(estData);
         _baseOriTask = new BaseOriTask(estData);
         _footSwingTask = new FootSwingTask(_contacts, estData);
-        _contactForceTask = new ContactForceTask(_dynamicsTask, _contacts);
+        _contactForceTask = new ContactForceTask(_contacts);
 
 
         _tasks.push_back(_dynamicsTask);
@@ -24,10 +24,12 @@ WBC::WBC(Robot<double>* _model, RigidBodyModel<double>* _rigidBodyModel, Desired
         _tasks.push_back(_baseOriTask);
         _tasks.push_back(_contactForceTask);
 
-        hqp = new HierarchicalQP(30);
-        wqp = new WeightedQP(30);
+        hqp = new HierarchicalQP(42);
+        wqp = new WeightedQP(42);
         tauQP = Eigen::VectorXd::Zero(12);
         duQP = Eigen::VectorXd::Zero(18);
+        fQP = Eigen::VectorXd::Zero(12);
+        for(auto& f : fCon) f.setZero();
 
         xRef = Eigen::VectorXd::Zero(18);
         dxRef = Eigen::VectorXd::Zero(18);
@@ -96,24 +98,26 @@ void WBC::run(const Eigen::VectorXd& genCoord, const Eigen::VectorXd& genVel) {
     }
 
     hqp->addLevel(*_dynamicsTask + *_contactTask + *_jointTorqueTask + *_frictionConeTask);
-    hqp->addLevel(*_footSwingTask*1 + *_basePosTask*5 + *_baseOriTask*Eigen::Vector3d(1.0,1.0,1.0));
+    hqp->addLevel(*_footSwingTask*100 + *_basePosTask*1.0 + *_baseOriTask*Eigen::Vector3d(1.0,1.0,1.0));
     // hqp->addLevel(*_footSwingTask*1 + *_baseAccelTask*5);
     hqp->addLevel(*_contactForceTask);
 
     // wqp->setConstraints(*_dynamicsTask + *_contactTask + *_jointTorqueTask + *_frictionConeTask);
-    // wqp->setCost(*_footSwingTask*10 + *_baseAccelTask*1 + *_contactForceTask*0.01);
+    // wqp->setCost(*_footSwingTask*100 + *_baseAccelTask*1 + *_contactForceTask*0.01);
 
     int qpstatus = hqp->solve();
     // int qpstatus = wqp->solve();
     if (qpstatus == -1) {
-        tauQP = hqp->getSolution().tail(12);
+        tauQP = hqp->getSolution().segment(18,12);
         duQP = hqp->getSolution().head(18);
-        // tauQP = wqp->getSolution().tail(12);
+        fQP = hqp->getSolution().tail(12);
+        // tauQP = wqp->getSolution().segment(18,12);
     } else {
         ROS_WARN("Hierarchical QP solver failed in %s", hqp->getLevelName(qpstatus).c_str());
-        tauQP = hqp->getSolution().tail(12);
+        tauQP = hqp->getSolution().segment(18,12);
         duQP = hqp->getSolution().head(18);
-        // tauQP = wqp->getSolution().tail(12);
+        fQP = hqp->getSolution().tail(12);
+        // tauQP = wqp->getSolution().segment(18,12);
     }
     reportSlacks();
 
@@ -127,6 +131,11 @@ void WBC::run(const Eigen::VectorXd& genCoord, const Eigen::VectorXd& genVel) {
     tauJoint[1] = tauQP.segment(3,3);
     tauJoint[2] = tauQP.segment(6,3);
     tauJoint[3] = tauQP.segment(9,3);
+
+    fCon[0] = fQP.segment(0,3);
+    fCon[1] = fQP.segment(3,3);
+    fCon[2] = fQP.segment(6,3);
+    fCon[3] = fQP.segment(9,3);
 
     ddqDes[0] = duQP.segment(6,3);
     ddqDes[1] = duQP.segment(9,3);

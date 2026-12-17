@@ -25,7 +25,8 @@ class FootSwingTask : public Task {
     public:
         static constexpr int nu = 18;
         static constexpr int nTau = 12;
-        static constexpr int nVar = nu + nTau;
+        static constexpr int nF = 12;             // temas kuvvetleri: 4 bacak x 3 (RF, LF, RH, LH), dünya çerçevesi
+        static constexpr int nVar = nu + nTau + nF; // x = [du(18); tau(12); f(12)]
 
         FootSwingTask(ContactModel* _contacts, EstimatorData* _estData);
         ~FootSwingTask() = default;
@@ -43,8 +44,8 @@ class FootSwingTask : public Task {
 
         std::vector<int> swing;     // havadaki bacakların indeksleri
 
-        Eigen::Vector3d Kp = Eigen::Vector3d(300.0, 300.0, 300.0);
-        Eigen::Vector3d Kd = Eigen::Vector3d(30.0, 30.0, 30.0);
+        Eigen::Vector3d Kp = Eigen::Vector3d(350.0, 350.0, 350.0);
+        Eigen::Vector3d Kd = Eigen::Vector3d(35.0, 35.0, 35.0);
 };
 
 #endif

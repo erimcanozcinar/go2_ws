@@ -2,6 +2,7 @@
 #define WHOLE_BODY_CONTROLLER_HPP
 
 #include <ros/ros.h>
+#include <array>
 #include <string>
 #include <vector>
 #include <cstdio>
@@ -30,6 +31,8 @@ class WBC {
     void run(const Eigen::VectorXd& genCoord, const Eigen::VectorXd& genVel);
     std::vector<Eigen::Vector3d> getJointTorques() { return tauJoint; }
     std::vector<Eigen::Vector3d> getJointVelDes() { return dqDes; }
+    // QP'nin çözdüğü temas kuvvetleri, dünya çerçevesi, bacaklar RF, LF, RH, LH (havadaki bacakta ~0)
+    std::array<Eigen::Vector3d, 4> getContactForces() const { return fCon; }
 
     // MPC mode (use_mpc). Off by default; when off the WBC behaves exactly as before.
     // When on: the base acceleration feedforward (aWorld_des, domegaWorld_des) and vWorld_des.z are used,
@@ -67,7 +70,8 @@ class WBC {
     std::vector<Task*> _tasks;
 
     Eigen::VectorXd xRef, dxRef, ddxRef;
-    Eigen::VectorXd tauQP, duQP;
+    Eigen::VectorXd tauQP, duQP, fQP;
+    std::array<Eigen::Vector3d, 4> fCon;
     std::vector<Eigen::Vector3d> tauJoint, dqDes, ddqDes;
 
     double slackWarnTol = 1e-3;     // bu değerin üstündeki slack normu loglanır

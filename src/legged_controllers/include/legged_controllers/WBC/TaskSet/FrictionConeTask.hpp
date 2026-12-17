@@ -3,28 +3,26 @@
 
 #include "legged_controllers/WBC/TaskSet/Task.hpp"
 #include "legged_controllers/WBC/TaskSet/ContactModel.hpp"
-#include "legged_controllers/WBC/TaskSet/DynamicsTask.hpp"
 
-// Sürtünme piramidi (Bellicoso 2016, denklem 31)
-//     ( h - μ n)^T λ_i <= 0        (-h - μ n)^T λ_i <= 0
-//     ( l - μ n)^T λ_i <= 0        (-l - μ n)^T λ_i <= 0
-//     fMin <= n^T λ_i <= fMax                              (normal kuvvet sınırı, ek satır)
+// Sürtünme piramidi (Bellicoso 2016, denklem 31), doğrudan kuvvet değişkeni f_i üzerinde
+//     ( h - μ n)^T f_i <= 0        (-h - μ n)^T f_i <= 0
+//     ( l - μ n)^T f_i <= 0        (-l - μ n)^T f_i <= 0
+//     fMin <= n^T f_i <= fMax                              (normal kuvvet sınırı, ek satır)
 // n: zemin normali, h, l: zemin teğetleri (dünya çerçevesi).
 //
-// λ karar değişkeninde yoktur; DynamicsTask'tan λ = Aλ x + bλ alınır. Yere basan bacak i için
-//     C λ_i = C Aλ_i x + C bλ_i   ->   lb - C bλ_i <= C Aλ_i x <= ub - C bλ_i
+// x = [du(18); tau(12); f(12)], bacak i'nin kuvveti sütun 30 + 3i:
+//     lbLeg <= C f_i <= ubLeg
 // Satır sayısı sabit 5*4 = 20: bacak i -> satır 5i..5i+4. Havadaki bacağın satırları
 // D = 0, sınırlar ±INFTY (etkisiz). Böylece kontak değişince HQP boyutu değişmez.
-//
-// DynamicsTask her döngüde bu görevden ÖNCE güncellenmelidir (WBC'de _tasks sırası bunu sağlar).
 class FrictionConeTask : public Task {
     public:
         static constexpr int nu = 18;
         static constexpr int nTau = 12;
-        static constexpr int nVar = nu + nTau;
+        static constexpr int nF = 12;             // temas kuvvetleri: 4 bacak x 3 (RF, LF, RH, LH), dünya çerçevesi
+        static constexpr int nVar = nu + nTau + nF; // x = [du(18); tau(12); f(12)]
         static constexpr int nRowLeg = 5;
 
-        FrictionConeTask(DynamicsTask* _dynamicsTask, ContactModel* _contacts, double _mu = 0.6);
+        explicit FrictionConeTask(ContactModel* _contacts, double _mu = 0.6);
         ~FrictionConeTask() = default;
         
         // Dünya çerçevesinde zemin normali (eğim kestiriminden); normalize edilir
@@ -36,7 +34,6 @@ class FrictionConeTask : public Task {
     private:
         void updateConeMatrix();
 
-        DynamicsTask* dyn;
         ContactModel* contacts;
 
         double mu;

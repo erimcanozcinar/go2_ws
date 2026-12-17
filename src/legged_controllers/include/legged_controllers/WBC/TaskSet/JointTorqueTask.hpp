@@ -13,7 +13,8 @@ class JointTorqueTask : public Task {
     public:
         static constexpr int nu = 18;
         static constexpr int nTau = 12;
-        static constexpr int nVar = nu + nTau;
+        static constexpr int nF = 12;             // temas kuvvetleri: 4 bacak x 3 (RF, LF, RH, LH), dünya çerçevesi
+        static constexpr int nVar = nu + nTau + nF; // x = [du(18); tau(12); f(12)]
 
         // Bacak başına simetrik limit [hip, thigh, calf] (Go2: 23.7, 23.7, 35.55 Nm)
         explicit JointTorqueTask(const Eigen::Vector3d& tauMaxLeg = Eigen::Vector3d(23.7, 23.7, 35.55));

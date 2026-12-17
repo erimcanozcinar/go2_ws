@@ -7,8 +7,11 @@ DynamicsTask::DynamicsTask(RigidBodyModel<double>* _rigidBodyModel, ContactModel
 
     M = Eigen::MatrixXd::Zero(nu, nu);
     h = Eigen::VectorXd::Zero(nu);
-    MS = Eigen::MatrixXd::Zero(nu, nVar);
-    MS.rightCols(nTau) = -S.transpose();
+
+    // At = [M  -S^T  -J^T]: -S^T bloğu sabit, M ve J^T her döngüde güncellenir
+    TK::At = Eigen::MatrixXd::Zero(nu, nVar);
+    TK::At.middleCols(nu, nTau) = -S.transpose();
+    TK::bt = Eigen::VectorXd::Zero(nu);
 
     TK::Wt = Eigen::MatrixXd::Identity(nu, nu);
 }
@@ -16,37 +19,13 @@ DynamicsTask::DynamicsTask(RigidBodyModel<double>* _rigidBodyModel, ContactModel
 void DynamicsTask::calcTaskEquality() {
     M = rbModel->getMassMatrix(TK::genCoord);
     h = rbModel->getNonlinearities(TK::genCoord, TK::genVel);
-    MS.leftCols(nu) = M;    // [M  -S^T]
 
-    const int nc = contacts->getNumContacts();
-
-    if(nc == 0) {
-        // Uçuş fazı: izdüşüm yok, tam hareket denklemi
-        Qu = Eigen::MatrixXd::Identity(nu, nu);
-        Qc.resize(nu, 0);
-        R.resize(0, 0);
-        minPivot = 0.0;
-    } else {
-        // Jc^T = Q [R; 0],  Q = [Qc Qu] 
-        Eigen::HouseholderQR<Eigen::MatrixXd> qr(contacts->getContactJac().transpose());   // 18 x 3nc
-        const Eigen::MatrixXd Q = qr.householderQ();                                // 18 x 18
-        Qc = Q.leftCols(3*nc);
-        Qu = Q.rightCols(nu - 3*nc);
-        R = qr.matrixQR().topLeftCorner(3*nc, 3*nc).triangularView<Eigen::Upper>();
-        minPivot = R.diagonal().cwiseAbs().minCoeff();
+    // M du - S^T tau - J^T f = -h
+    // J: dört bacağın dünya çerçevesindeki ayak Jacobian'ları (12 x 18). Havadaki bacağın kuvveti
+    // ContactTask'taki f_i = 0 eşitliği ile sıfırlanır; burada sütunları her zaman doludur.
+    TK::At.leftCols(nu) = M;
+    for(int i = 0; i < ContactModel::nLeg; i++) {
+        TK::At.middleCols(nu + nTau + 3*i, 3) = -contacts->getLegContactJac(i).transpose();
     }
-
-    // Qu^T [-M  S^T] x = Qu^T h
-    TK::At.noalias() = -Qu.transpose()*MS;
-    TK::bt.noalias() = Qu.transpose()*h;
-
-    // λ = R^{-1} Qc^T ([M  -S^T] x + h)
-    if(nc == 0) {
-        Alambda.resize(0, nVar);
-        blambda.resize(0);
-    } else {
-        const auto Rup = R.triangularView<Eigen::Upper>();
-        Alambda = Rup.solve(Qc.transpose()*MS);
-        blambda = Rup.solve(Qc.transpose()*h);
-    }
+    TK::bt = -h;
 }

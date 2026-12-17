@@ -1,30 +1,25 @@
 #include "legged_controllers/WBC/TaskSet/ContactForceTask.hpp"
 
-#include <cassert>
-
-ContactForceTask::ContactForceTask(DynamicsTask* _dynamicsTask, ContactModel* _contacts)
-    : Task({3*ContactModel::nLeg, nVar}, "ContactForceTask"), dyn(_dynamicsTask), contacts(_contacts) {
+ContactForceTask::ContactForceTask(ContactModel* _contacts)
+    : Task({3*ContactModel::nLeg, nVar}, "ContactForceTask"), contacts(_contacts) {
     lambdaDes.fill(Eigen::Vector3d::Zero());
+    TK::At = Eigen::MatrixXd::Zero(3*ContactModel::nLeg, nVar);
+    TK::bt = Eigen::VectorXd::Zero(3*ContactModel::nLeg);
     TK::Wt = Eigen::MatrixXd::Identity(3*ContactModel::nLeg, 3*ContactModel::nLeg);
 }
 
 void ContactForceTask::calcTaskEquality() {
-    const int nc = contacts->getNumContacts();
-    const Eigen::MatrixXd& Alambda = dyn->getForceMap();    // 3nc x 30
-    const Eigen::VectorXd& blambda = dyn->getForceBias();   // 3nc
-    assert(Alambda.rows() == 3*nc && blambda.size() == 3*nc);
-
-    // λ, getStanceLegs() sırasıyla (artan bacak indeksi) yığılı: k. yere basan bacak -> satır 3k
-    Eigen::VectorXd lambdaDesStack(3*nc);
-    int k = 0;
+    // Satır sayısı sabit (4 bacak x 3). Bacak i -> satır 3i, kuvvet sütunları 30 + 3i:
+    //   yerde  : f_i = λ_des,i
+    //   havada : boş satır (0 = 0); f_i = 0 ContactTask'ta zaten sağlanır, λ_des,i kullanılmaz
     for(int i = 0; i < ContactModel::nLeg; i++) {
+        auto A = TK::At.block<3,3>(3*i, nu + nTau + 3*i);
         if(contacts->isStance(i)) {
-            lambdaDesStack.segment<3>(3*k) = lambdaDes[i];
-            k++;
+            A.setIdentity();
+            TK::bt.segment<3>(3*i) = lambdaDes[i];
+        } else {
+            A.setZero();
+            TK::bt.segment<3>(3*i).setZero();
         }
     }
-    assert(k == nc);
-
-    TK::At = Alambda;                       // Aλ x = λ_des - bλ
-    TK::bt = lambdaDesStack - blambda;
 }

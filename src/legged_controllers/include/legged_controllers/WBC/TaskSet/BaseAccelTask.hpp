@@ -21,7 +21,8 @@ class BaseAccelTask : public Task {
     public:
         static constexpr int nu = 18;
         static constexpr int nTau = 12;
-        static constexpr int nVar = nu + nTau;
+        static constexpr int nF = 12;             // temas kuvvetleri: 4 bacak x 3 (RF, LF, RH, LH), dünya çerçevesi
+        static constexpr int nVar = nu + nTau + nF; // x = [du(18); tau(12); f(12)]
 
         BaseAccelTask(RigidBodyModel<double>* _rigidBodyModel, EstimatorData* _estData);
         ~BaseAccelTask() = default;

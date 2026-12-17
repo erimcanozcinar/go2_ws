@@ -6,11 +6,18 @@ ContactTask::ContactTask(ContactModel* _contacts)
 }
 
 void ContactTask::calcTaskEquality() {
-    const int nCon = 3*contacts->getNumContacts();
+    // Satır sayısı sabit (4 bacak x 3). Bacak i -> satır 3i:
+    //   yerde  : J_i du = -J̇_i u   (ayak hareket etmez)
+    //   havada : f_i = 0            (temas kuvveti yok)
+    TK::At = Eigen::MatrixXd::Zero(3*ContactModel::nLeg, nVar);
+    TK::bt = Eigen::VectorXd::Zero(3*ContactModel::nLeg);
 
-    TK::Jt = contacts->getContactJac();
-
-    TK::At = Eigen::MatrixXd::Zero(nCon, nVar);
-    TK::At.leftCols(nu) = TK::Jt;
-    TK::bt = -contacts->getContactJacDot()*TK::genVel;   // -J̇c*u
+    for(int i = 0; i < ContactModel::nLeg; i++) {
+        if(contacts->isStance(i)) {
+            TK::At.block(3*i, 0, 3, nu) = contacts->getLegContactJac(i);
+            TK::bt.segment<3>(3*i) = -contacts->getLegContactJacDot(i)*TK::genVel;
+        } else {
+            TK::At.block<3,3>(3*i, nu + nTau + 3*i).setIdentity();
+        }
+    }
 }
