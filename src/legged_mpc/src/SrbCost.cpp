@@ -2,8 +2,8 @@
 
 namespace legged_mpc {
 
-ocs2::vector_t nominalInput(size_t mode, double mass, double gravity) {
-  ocs2::vector_t u = ocs2::vector_t::Zero(INPUT_DIM);
+ocs2::vector_t nominalInput(size_t mode, double mass, double gravity, size_t inputDim) {
+  ocs2::vector_t u = ocs2::vector_t::Zero(inputDim);
   const size_t n = numContacts(mode);
   if (n == 0) return u;
   const double fz = mass * gravity / static_cast<double>(n);
@@ -23,7 +23,7 @@ ocs2::scalar_t SrbTrackingCost::getValue(ocs2::scalar_t time, const ocs2::vector
                                          const ocs2::TargetTrajectories& targetTrajectories,
                                          const ocs2::PreComputation& /*preComp*/) const {
   const ocs2::vector_t dx = state - targetTrajectories.getDesiredState(time);
-  const ocs2::vector_t du = input - nominalInput(referenceManagerPtr_->getModeAtTime(time), mass_, gravity_);
+  const ocs2::vector_t du = input - nominalInput(referenceManagerPtr_->getModeAtTime(time), mass_, gravity_, input.size());
   return 0.5 * dx.dot(Q_ * dx) + 0.5 * du.dot(R_ * du);
 }
 
@@ -32,7 +32,7 @@ ocs2::ScalarFunctionQuadraticApproximation SrbTrackingCost::getQuadraticApproxim
                                                                                       const ocs2::TargetTrajectories& targetTrajectories,
                                                                                       const ocs2::PreComputation& /*preComp*/) const {
   const ocs2::vector_t dx = state - targetTrajectories.getDesiredState(time);
-  const ocs2::vector_t du = input - nominalInput(referenceManagerPtr_->getModeAtTime(time), mass_, gravity_);
+  const ocs2::vector_t du = input - nominalInput(referenceManagerPtr_->getModeAtTime(time), mass_, gravity_, input.size());
 
   ocs2::ScalarFunctionQuadraticApproximation L;
   L.dfdxx = Q_;

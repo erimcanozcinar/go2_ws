@@ -1,0 +1,155 @@
+; Go2 centroidal MPC (Liu, Xiao, Li 2024; OCS2 core, SQP + HPIPM): centroidal dynamics with the full momentum matrix A(q),
+; the MPC chooses the footholds
+; State  x (24): [l/m = CoM velocity (3), k/m (3), base position (3), ZYX Euler (yaw, pitch, roll), q(12)], world frame
+; Input  u (24): [f_RF, f_LF, f_RH, f_LH] world frame [N], q_dot(12) [rad/s]
+; Leg order RF, LF, RH, LH; joint order HAA, HFE, KFE
+
+model
+{
+  nominalBaseHeight        0.30        ; base frame height of the nominal pose [m] (same as initZc)
+  footRadius               0.02        ; foot point of the kinematics = sphere center, contact point one radius below [m]
+  modelFolder              /tmp/legged_mpc/auto_generated_centroidal   ; CppAD code generation output
+  recompileLibraries       false       ; false: load the generated libraries if they exist (the first generation takes minutes).
+                                       ; After a change of the model code or the URDF: delete modelFolder or set true once.
+  verbose                  false
+}
+
+mpc
+{
+  timeHorizon              1.0
+  solutionTimeWindow       -1          ; keep the whole horizon
+  coldStart                false
+  debugPrint               false
+  mpcDesiredFrequency      100         ; [Hz] MPC thread rate limit (-1: as fast as possible); two SQP iterations take about 7 ms
+  mrtDesiredFrequency      500
+}
+
+sqp
+{
+  sqpIteration             2           ; 1 leaves stance foot velocity residuals at the far end of the horizon (swing leg momentum couples into the base velocity)
+  deltaTol                 1e-4
+  costTol                  1e-4
+  g_max                    1e-2
+  g_min                    1e-6
+  alpha_decay              0.5
+  alpha_min                1e-4
+  armijoFactor             1e-4
+  gamma_c                  1e-6
+  dt                       0.02
+  integratorType           RK2
+  inequalityConstraintMu   0.1
+  inequalityConstraintDelta 5.0
+  projectStateInputEqualityConstraints true
+  useFeedbackPolicy        false
+  createValueFunction      false
+  printSolverStatistics    false
+  printSolverStatus        false
+  printLinesearch          false
+  enableLogging            false
+  nThreads                 3
+  threadPriority           50          ; SCHED_FIFO priority of the SQP worker threads (0: not set; >0 needs rtprio permission)
+}
+
+frictionConstraint
+{
+  frictionCoefficient      0.5         ; < WBC mu (0.6) on purpose: margin for the WBC
+  fMin                     0.0         ; [N]
+  fMax                     150.0       ; [N]
+  barrierMu                0.05         ; relaxed barrier penalty (interior bias ~ mu/h, keep small)
+  barrierDelta             0.1         ; [N] exterior curvature mu/delta^2: small delta = stiff violation penalty
+}
+
+swingHeight
+{
+  clearance                0.08        ; mid-swing height above the touchdown height [m] (trajectory layer: 0.08 - foot radius)
+  positionGain             10.0        ; k in n.s_dot = z_ref_dot + k (z_ref - n.s) [1/s]
+}
+
+; Shape of the swing foot motion in the terrain plane: cost 1/2 w(s) |horizontal foot velocity|^2 with
+; w(s) = weight / (velocity profile of the trajectory layer's swing polynomial). The foot then moves on a straight
+; line with that velocity profile, at rest at lift-off and touchdown; the foothold stays free. 0 or no section: off.
+swingShape
+{
+  weight                   2.0         ; w in the middle of the swing [1/(m/s)^2]
+  endWeightRatio           20.0        ; w at lift-off and touchdown / w in the middle
+}
+
+; Soft limits on joint angles and velocities (relaxed barrier). The limits themselves come from the URDF.
+jointLimits
+{
+  positionMargin           0.1         ; [rad] inside the URDF limits; also keeps the knee away from the singularity
+  velocityMargin           1.0         ; [rad/s] inside the URDF limits
+  positionBarrierMu        0.01
+  positionBarrierDelta     0.02        ; [rad]
+  velocityBarrierMu        0.01
+  velocityBarrierDelta     0.2         ; [rad/s]
+}
+
+; Running body state weights (diagonal), given as in the fixed foothold model: [position, Euler angles, CoM velocity,
+; angular velocity]. Position = base frame origin. The interface reorders them to the state and converts the angular
+; velocity weights to k/m with the nominal composite inertia.
+Q_diag
+{
+  (0,0)   200.0   ; p_x
+  (1,0)   200.0   ; p_y
+  (2,0)   500.0   ; p_z
+  (3,0)   200.0   ; yaw
+  (4,0)   300.0   ; pitch
+  (5,0)   300.0   ; roll
+  (6,0)   10.0    ; v_x
+  (7,0)   10.0    ; v_y
+  (8,0)   20.0    ; v_z
+  (9,0)   2.0     ; omega_x
+  (10,0)  2.0     ; omega_y
+  (11,0)  2.0     ; omega_z
+}
+
+; Terminal body state weights (diagonal), same order as Q_diag
+Qf_diag
+{
+  (0,0)   200.0
+  (1,0)   200.0
+  (2,0)   500.0
+  (3,0)   200.0
+  (4,0)   300.0
+  (5,0)   300.0
+  (6,0)   10.0
+  (7,0)   10.0
+  (8,0)   20.0
+  (9,0)   2.0
+  (10,0)  2.0
+  (11,0)  2.0
+}
+
+; Input weights per leg (applied to every leg): deviation from the nominal force
+R_leg_diag
+{
+  (0,0)   1e-3    ; f_x
+  (1,0)   1e-3    ; f_y
+  (2,0)   1e-3    ; f_z
+}
+
+; Joint angle weights per leg (running): deviation from the nominal stance. Keep well below the body weights.
+Q_joint_leg_diag
+{
+  (0,0)   5.0     ; HAA
+  (1,0)   5.0     ; HFE
+  (2,0)   5.0     ; KFE
+}
+
+; Terminal joint angle weights per leg. A large value makes a leg that swings at the end of the horizon rush to the
+; nominal stance (joint velocity peaks at the last nodes).
+Qf_joint_leg_diag
+{
+  (0,0)   0.5     ; HAA
+  (1,0)   0.5     ; HFE
+  (2,0)   0.5     ; KFE
+}
+
+; Joint velocity weights per leg
+R_joint_vel_leg_diag
+{
+  (0,0)   1e-2    ; HAA
+  (1,0)   1e-2    ; HFE
+  (2,0)   1e-2    ; KFE
+}

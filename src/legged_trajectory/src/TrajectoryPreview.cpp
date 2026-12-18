@@ -12,12 +12,21 @@ std::array<int, 4> TrajectoryPreview::contactAt(double t) const {
     return contactSequence[static_cast<size_t>(it - eventTimes.begin())];
 }
 
+namespace {
+// Swing that leg i of the gait is in at time t
+SwingPreview currentSwing(const Gait& gait, int i, double t, bool restarted) {
+    const double elapsed = (gait.getPhaseSwing(i) - gait.getSwingStart(i)) * gait.getSwingPeriod(i);
+    return {t - elapsed, t + gait.getTimeSwingRemaining(i), restarted};
+}
+}  // namespace
+
 void TrajectoryPreview::clear() {
     t0 = 0.0;
     horizon = 0.0;
     eventTimes.clear();
     contactSequence.clear();
     for (auto& s : stances) s.clear();
+    for (auto& s : swings) s.clear();
 }
 
 void buildTrajectoryPreview(const PreviewSnapshot& s, double horizon, TrajectoryPreview& out) {
@@ -44,6 +53,7 @@ void buildTrajectoryPreview(const PreviewSnapshot& s, double horizon, Trajectory
             lastStanceZ[i] = s.pFootMeasured[i](2);
         } else {
             lastStanceZ[i] = s.p0[i](2);
+            out.swings[i].push_back(currentSwing(gait, i, s.time, false));
         }
         target[i] = s.pf[i];
     }
@@ -74,9 +84,12 @@ void buildTrajectoryPreview(const PreviewSnapshot& s, double horizon, Trajectory
             }
             if (cur[i] == 0 && prev[i] == 1) {           // lift-off
                 if (!out.stances[i].empty()) out.stances[i].back().tEnd = t;
+                out.swings[i].push_back(currentSwing(gait, i, t, false));
             } else if (cur[i] == 1 && prev[i] == 0) {    // touchdown
                 out.stances[i].push_back({t, tEndHorizon, target[i], false});
                 lastStanceZ[i] = target[i](2);
+            } else if (cur[i] == 0 && gait.getSwingReanchor(i)) {   // gait switch: swing restarted in the air
+                out.swings[i].push_back(currentSwing(gait, i, t, true));
             }
             changed |= (cur[i] != prev[i]);
         }

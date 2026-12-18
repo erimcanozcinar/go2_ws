@@ -2,6 +2,17 @@
 
 namespace legged_mpc {
 
+void buildModeSchedule(const PreviewSnapshot& snapshot, const TrajectoryPreview& preview, ocs2::ModeSchedule& modeSchedule) {
+  modeSchedule.eventTimes = preview.eventTimes;
+  for (auto& te : modeSchedule.eventTimes) te -= 0.5 * snapshot.dT;
+  modeSchedule.modeSequence.resize(preview.contactSequence.size());
+  for (size_t k = 0; k < preview.contactSequence.size(); k++) {
+    contact_flag_t flags;
+    for (size_t i = 0; i < NUM_LEGS; i++) flags[i] = preview.contactSequence[k][i] == 1;
+    modeSchedule.modeSequence[k] = contactFlagsToMode(flags);
+  }
+}
+
 SrbReferenceManager::SrbReferenceManager(ocs2::TargetTrajectories initialTargetTrajectories, ocs2::ModeSchedule initialModeSchedule,
                                          FootholdPlan initialFootholdPlan)
     : ocs2::ReferenceManager(std::move(initialTargetTrajectories), std::move(initialModeSchedule)),

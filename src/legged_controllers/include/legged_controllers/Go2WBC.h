@@ -98,6 +98,7 @@ private:
     std::unique_ptr<legged_mpc::MpcBridge> mpcBridge;
     PreviewSnapshot mpcSnapshot;
     legged_mpc::MpcBridge::BaseReference mpcRef;
+    legged_mpc::MpcBridge::FootReference mpcFeet;   // mpc_model: centroidal
     bool mpcFallback = false;          // use_mpc: last tick ran the old behaviour
     ros::Time mpcLastWarn;
 

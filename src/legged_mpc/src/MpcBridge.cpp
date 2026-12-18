@@ -4,9 +4,11 @@
 #include <chrono>
 #include <cmath>
 #include <iostream>
+#include <stdexcept>
 
 #include <ocs2_robotic_tools/common/RotationTransforms.h>
 
+#include "legged_mpc/CentroidalFlowMap.h"
 #include "legged_mpc/SrbCost.h"
 
 namespace legged_mpc {
@@ -19,8 +21,29 @@ Eigen::Matrix3d rotZyx(double yaw, double pitch, double roll) {
 }
 }  // namespace
 
-MpcBridge::MpcBridge(const std::string& taskFile, const std::string& urdfFile, bool verbose)
-    : interface_(new SrbMpcInterface(taskFile, urdfFile, verbose)) {
+MpcModel mpcModelFromString(const std::string& name) {
+  if (name == "srb") return MpcModel::Srb;
+  if (name == "centroidal") return MpcModel::Centroidal;
+  throw std::runtime_error("[mpcModelFromString] unknown MPC model '" + name + "' (srb | centroidal)");
+}
+
+const char* mpcModelName(MpcModel model) { return model == MpcModel::Centroidal ? "centroidal" : "srb"; }
+
+MpcBridge::MpcBridge(const std::string& taskFile, const std::string& urdfFile, bool verbose, MpcModel model) : model_(model) {
+  if (model_ == MpcModel::Centroidal) {
+    auto centroidal = std::make_unique<CentroidalMpcInterface>(taskFile, urdfFile, verbose);
+    centroidal_ = centroidal.get();
+    interface_ = std::move(centroidal);
+    footRadius_ = centroidal_->footRadius();
+    robotModel_ = RigidBodyModel<double>(urdfFile, ReferenceFrame::GLOBAL);
+    const CentroidalQuantities<double> c =
+        computeCentroidalQuantities<double>(robotModel_, Eigen::Vector3d(Eigen::Vector3d::Zero()), centroidal_->nominalJointPos());
+    nominalMass_ = c.mass;
+    nominalComOffsetBody_ = c.comOffsetWorld;
+    nominalInertiaBody_ = c.A.block<3, 3>(0, 0);
+  } else {
+    interface_ = std::make_unique<SrbMpcInterface>(taskFile, urdfFile, verbose);
+  }
   mpc_ = interface_->makeMpc();
   mrt_ = std::make_unique<ocs2::MPC_MRT_Interface>(*mpc_);
   previewHorizon_ = interface_->mpcSettings().timeHorizon_;
@@ -31,6 +54,8 @@ MpcBridge::MpcBridge(const std::string& taskFile, const std::string& urdfFile, b
   observation_.input = interface_->getNominalInput(MODE_STANCE);
   xOpt_ = observation_.state;
   uOpt_ = observation_.input;
+  xNext_ = xOpt_;
+  uNext_ = uOpt_;
 
   interface_->getReferenceManagerPtr()->setUpdateCallback(
       [this](ocs2::scalar_t initTime, ocs2::scalar_t finalTime, const ocs2::vector_t& initState, ocs2::TargetTrajectories& targets,
@@ -49,6 +74,8 @@ MpcBridge::~MpcBridge() {
 
 void MpcBridge::activate(double time) {
   activationTime_ = time;
+  jointAcc_.setZero();
+  for (auto& a : footAcc_) a.setZero();
   resetRequested_ = true;
   active_ = true;
 }
@@ -65,15 +92,25 @@ void MpcBridge::setSnapshot(const PreviewSnapshot& snapshot) {
 
 void MpcBridge::setObservation(double time, const Eigen::Vector3d& basePos, const Eigen::Vector3d& rpy,
                                const Eigen::Matrix3d& rBody2World, const Eigen::Vector3d& baseVelWorld, const Eigen::Vector3d& omegaWorld,
-                               const std::array<int, 4>& contact) {
-  const Eigen::Vector3d r = rBody2World * interface_->getModelParams().comOffsetBody;  // base -> CoM, world
+                               const std::array<int, 4>& contact, const Eigen::Vector3d (&qJoint)[NUM_LEGS],
+                               const Eigen::Vector3d (&dqJoint)[NUM_LEGS]) {
   auto& x = observation_.state;
-  x.segment<3>(IDX_POS) = basePos + r;
-  x(IDX_EULER + 0) = rpy(2);  // yaw
-  x(IDX_EULER + 1) = rpy(1);  // pitch
-  x(IDX_EULER + 2) = rpy(0);  // roll
-  x.segment<3>(IDX_VEL) = baseVelWorld + omegaWorld.cross(r);
-  x.segment<3>(IDX_OMEGA) = omegaWorld;
+  if (model_ == MpcModel::Centroidal) {
+    Eigen::Matrix<double, CENTROIDAL_NUM_JOINTS, 1> q, dq;
+    for (size_t i = 0; i < NUM_LEGS; i++) {
+      q.segment<3>(3 * i) = qJoint[i];
+      dq.segment<3>(3 * i) = dqJoint[i];
+    }
+    centroidalStateFromBase<double>(robotModel_, basePos, Eigen::Vector3d(rpy(2), rpy(1), rpy(0)), omegaWorld, baseVelWorld, q, dq, x);
+  } else {
+    const Eigen::Vector3d r = rBody2World * interface_->getModelParams().comOffsetBody;  // base -> CoM, world
+    x.segment<3>(IDX_POS) = basePos + r;
+    x(IDX_EULER + 0) = rpy(2);  // yaw
+    x(IDX_EULER + 1) = rpy(1);  // pitch
+    x(IDX_EULER + 2) = rpy(0);  // roll
+    x.segment<3>(IDX_VEL) = baseVelWorld + omegaWorld.cross(r);
+    x.segment<3>(IDX_OMEGA) = omegaWorld;
+  }
 
   contact_flag_t flags;
   for (size_t i = 0; i < NUM_LEGS; i++) flags[i] = contact[i] == 1;
@@ -98,6 +135,14 @@ MpcBridge::Status MpcBridge::evaluate(double time, double maxSolutionAge) {
 
   mrt_->evaluatePolicy(time, observation_.state, xOpt_, uOpt_, modeOpt_);
   if (!xOpt_.allFinite() || !uOpt_.allFinite()) return Status::NotFinite;
+  if (model_ == MpcModel::Centroidal) {
+    size_t modeNext = modeOpt_;
+    mrt_->evaluatePolicy(time + kLookahead, observation_.state, xNext_, uNext_, modeNext);
+    nextValid_ = modeNext == modeOpt_ && xNext_.allFinite() && uNext_.allFinite();
+    if (nextValid_) {
+      jointAcc_ = (uNext_.segment<CENTROIDAL_NUM_JOINTS>(IDX_C_DQ) - uOpt_.segment<CENTROIDAL_NUM_JOINTS>(IDX_C_DQ)) / kLookahead;
+    }
+  }
   return Status::Valid;
 }
 
@@ -121,6 +166,16 @@ Eigen::Vector3d MpcBridge::terrainNormalFromSlope(double roll, double pitch, dou
 
 void MpcBridge::computeBaseReference(const std::array<Eigen::Vector3d, 4>& footPos, const Eigen::Vector3d& terrainNormal,
                                      BaseReference& ref) const {
+  if (model_ == MpcModel::Centroidal) {
+    // equations 3-5 at the optimal state and input; the contact points come from the state (leg kinematics)
+    const Eigen::Vector3d contactOffset = footRadius_ * terrainNormal;
+    centroidalBaseAcceleration<double>(robotModel_, xOpt_, uOpt_, jointAcc_, contactOffset, interface_->getModelParams().gravity,
+                                       ref.omega, ref.vel, ref.domega, ref.acc);
+    ref.pos = xOpt_.segment<3>(IDX_C_POS);
+    ref.rpy << xOpt_(IDX_C_EULER + 2), xOpt_(IDX_C_EULER + 1), xOpt_(IDX_C_EULER + 0);
+    for (size_t i = 0; i < NUM_LEGS; i++) ref.forces[i] = uOpt_.segment<3>(IDX_C_FORCE + 3 * i);
+    return;
+  }
   const SrbModelParams& mp = interface_->getModelParams();
   const Eigen::Vector3d pCom = xOpt_.segment<3>(IDX_POS);
   const double yaw = xOpt_(IDX_EULER + 0), pitch = xOpt_(IDX_EULER + 1), roll = xOpt_(IDX_EULER + 2);
@@ -150,6 +205,24 @@ void MpcBridge::computeBaseReference(const std::array<Eigen::Vector3d, 4>& footP
   ref.omega = omega;
   ref.acc = aCom - domega.cross(r) - omega.cross(omega.cross(r));
   ref.domega = domega;
+}
+
+void MpcBridge::computeFootReference(FootReference& ref) {
+  if (model_ != MpcModel::Centroidal) throw std::logic_error("[MpcBridge::computeFootReference] centroidal model only");
+  Eigen::Matrix<double, 3 * NUM_LEGS, 1> pos, vel;
+  centroidalFootKinematics<double>(robotModel_, xOpt_, uOpt_, pos, vel);
+  if (nextValid_) {
+    Eigen::Matrix<double, 3 * NUM_LEGS, 1> posNext, velNext;
+    centroidalFootKinematics<double>(robotModel_, xNext_, uNext_, posNext, velNext);
+    for (size_t i = 0; i < NUM_LEGS; i++) footAcc_[i] = (velNext.segment<3>(3 * i) - vel.segment<3>(3 * i)) / kLookahead;
+  }
+  for (size_t i = 0; i < NUM_LEGS; i++) {
+    ref.acc[i] = footAcc_[i];
+    ref.pos[i] = pos.segment<3>(3 * i);
+    ref.vel[i] = vel.segment<3>(3 * i);
+    ref.q[i] = xOpt_.segment<3>(IDX_C_Q + 3 * i);
+    ref.dq[i] = uOpt_.segment<3>(IDX_C_DQ + 3 * i);
+  }
 }
 
 MpcBridge::Stats MpcBridge::getStats() const {
@@ -202,6 +275,8 @@ void MpcBridge::mpcThreadLoop() {
       std::lock_guard<std::mutex> lock(statsMutex_);
       stats_.lastSolveMs = ms;
       stats_.maxSolveMs = std::max(stats_.maxSolveMs, ms);
+      stats_.histogram[std::min(stats_.histogram.size() - 1, static_cast<size_t>(ms / Stats::kBinMs))]++;
+      if (minPeriod.count() > 0.0 && ms > 1e3 * minPeriod.count()) stats_.overPeriodCount++;
       if (ok) {
         sumMs += ms;
         stats_.solveCount++;
@@ -232,25 +307,19 @@ void MpcBridge::updateReferences(ocs2::scalar_t initTime, ocs2::scalar_t finalTi
   const double horizon = std::max(finalTime, initTime + previewHorizon_) - s.time + 0.1;
   buildTrajectoryPreview(s, horizon, preview_);
 
-  // mode schedule = contact schedule of the gait scheduler. A contact change predicted for tick k already holds at
-  // tick k (conState of that tick), while OCS2's modeAtTime(eventTime) returns the mode before the event: shift the
-  // events by half a control period so that the mode at every tick equals the scheduler's contact state.
-  modeSchedule.eventTimes = preview_.eventTimes;
-  for (auto& te : modeSchedule.eventTimes) te -= 0.5 * s.dT;
-  modeSchedule.modeSequence.resize(preview_.contactSequence.size());
-  for (size_t k = 0; k < preview_.contactSequence.size(); k++) {
-    contact_flag_t flags;
-    for (size_t i = 0; i < NUM_LEGS; i++) flags[i] = preview_.contactSequence[k][i] == 1;
-    modeSchedule.modeSequence[k] = contactFlagsToMode(flags);
-  }
+  buildModeSchedule(s, preview_, modeSchedule);
 
-  // footholds: contact point = foot sphere center - radius * normal
   // terrain normal from the slope estimate of the trajectory layer (friction pyramid and contact point offset)
   footholds.terrainNormal = terrainNormalFromSlope(s.rpyDes(0), s.rpyDes(1), s.yaw);
-  for (size_t i = 0; i < NUM_LEGS; i++) {
-    footholds.legs[i].clear();
-    for (const auto& st : preview_.stances[i]) {
-      footholds.legs[i].push_back({st.tStart, st.tEnd, st.pos - footRadius_ * footholds.terrainNormal});
+  if (model_ == MpcModel::Centroidal) {
+    buildSwingHeights(s, preview_, interface_->swingClearance(), footholds);
+  } else {
+    // footholds: contact point = foot sphere center - radius * normal
+    for (size_t i = 0; i < NUM_LEGS; i++) {
+      footholds.legs[i].clear();
+      for (const auto& st : preview_.stances[i]) {
+        footholds.legs[i].push_back({st.tStart, st.tEnd, st.pos - footRadius_ * footholds.terrainNormal});
+      }
     }
   }
 
@@ -260,8 +329,9 @@ void MpcBridge::updateReferences(ocs2::scalar_t initTime, ocs2::scalar_t finalTi
   vBody(2) = 0.0;
   const double wz = stand ? 0.0 : s.wzCmd;
   const double roll = s.rpyDes(0), pitch = s.rpyDes(1);
-  const Eigen::Vector3d& comOffset = interface_->getModelParams().comOffsetBody;
-  const SrbModelParams& mp = interface_->getModelParams();
+  const bool centroidal = model_ == MpcModel::Centroidal;
+  const Eigen::Vector3d& comOffset = centroidal ? nominalComOffsetBody_ : interface_->getModelParams().comOffsetBody;
+  const ocs2::vector_t xNominal = interface_->getNominalState();  // Centroidal: joints at the nominal stance
 
   const size_t n = static_cast<size_t>(std::ceil(horizon / targetDt_)) + 1;
   targets.timeTrajectory.resize(n);
@@ -276,16 +346,26 @@ void MpcBridge::updateReferences(ocs2::scalar_t initTime, ocs2::scalar_t finalTi
     const Eigen::Vector3d omega(0.0, 0.0, wz);
     const Eigen::Vector3d vWorld = Eigen::AngleAxisd(yaw, Eigen::Vector3d::UnitZ()) * vBody;
 
-    ocs2::vector_t x(STATE_DIM);
-    x.segment<3>(IDX_POS) = basePos + r;
-    x(IDX_EULER + 0) = yaw;
-    x(IDX_EULER + 1) = pitch;
-    x(IDX_EULER + 2) = roll;
-    x.segment<3>(IDX_VEL) = vWorld + omega.cross(r);
-    x.segment<3>(IDX_OMEGA) = omega;
+    ocs2::vector_t x = xNominal;
+    if (centroidal) {
+      // momentum of the robot moving as one body in the nominal stance: l / m = v_com, k / m = I_G omega / m
+      x.segment<3>(IDX_C_VCOM) = vWorld + omega.cross(r);
+      x.segment<3>(IDX_C_ANG) = R * (nominalInertiaBody_ * (R.transpose() * omega)) / nominalMass_;
+      x.segment<3>(IDX_C_POS) = basePos;
+      x(IDX_C_EULER + 0) = yaw;
+      x(IDX_C_EULER + 1) = pitch;
+      x(IDX_C_EULER + 2) = roll;
+    } else {
+      x.segment<3>(IDX_POS) = basePos + r;
+      x(IDX_EULER + 0) = yaw;
+      x(IDX_EULER + 1) = pitch;
+      x(IDX_EULER + 2) = roll;
+      x.segment<3>(IDX_VEL) = vWorld + omega.cross(r);
+      x.segment<3>(IDX_OMEGA) = omega;
+    }
     targets.timeTrajectory[k] = t;
     targets.stateTrajectory[k] = std::move(x);
-    targets.inputTrajectory[k] = nominalInput(modeSchedule.modeAtTime(t), mp.mass, mp.gravity);
+    targets.inputTrajectory[k] = interface_->getNominalInput(modeSchedule.modeAtTime(t));
 
     // advance with the midpoint yaw (exact for constant command up to O(dt^3))
     basePos += Eigen::AngleAxisd(yaw + 0.5 * wz * targetDt_, Eigen::Vector3d::UnitZ()) * vBody * targetDt_;

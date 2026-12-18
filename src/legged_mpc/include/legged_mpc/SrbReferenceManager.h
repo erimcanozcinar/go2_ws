@@ -11,6 +11,13 @@
 namespace legged_mpc {
 
 /**
+ * Mode schedule = contact schedule of the gait scheduler (preview built from this snapshot). The contact change predicted
+ * for a control tick already holds at that tick, while OCS2's modeAtTime(eventTime) returns the mode before the event: the
+ * events are shifted by half a control period, so that the mode at every tick equals the scheduler's contact state.
+ */
+void buildModeSchedule(const PreviewSnapshot& snapshot, const TrajectoryPreview& preview, ocs2::ModeSchedule& modeSchedule);
+
+/**
  * Reference manager holding the three solver-synchronized references: target trajectories, mode schedule
  * (contact schedule, mode = contact mask) and the foothold plan. All three are buffered: setters may be called
  * from any thread, the solver swaps them in preSolverRun() so they never change during a solve.

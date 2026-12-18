@@ -10,12 +10,13 @@
 
 namespace legged_mpc {
 
-/** Nominal input of a mode: stance legs share m g vertically, everything else zero. */
-ocs2::vector_t nominalInput(size_t mode, double mass, double gravity);
+/** Nominal input of a mode: stance legs share m g vertically, everything else (other forces, joint velocities) zero. */
+ocs2::vector_t nominalInput(size_t mode, double mass, double gravity, size_t inputDim = INPUT_DIM);
 
 /**
  * 0.5 (x - x_ref)' Q (x - x_ref) + 0.5 (u - u_nom(mode))' R (u - u_nom(mode))
- * x_ref from the target trajectories, u_nom from the mode at that time.
+ * x_ref from the target trajectories, u_nom from the mode at that time. Works for any state and input size whose
+ * first inputs are the forces (sizes from Q and R).
  */
 class SrbTrackingCost final : public ocs2::StateInputCost {
  public:
@@ -59,14 +60,15 @@ class SrbFinalCost final : public ocs2::StateCost {
 /** Initial guess: nominal input of the mode, state held constant. */
 class SrbInitializer final : public ocs2::Initializer {
  public:
-  SrbInitializer(std::shared_ptr<const SrbReferenceManager> referenceManagerPtr, double mass, double gravity)
-      : referenceManagerPtr_(std::move(referenceManagerPtr)), mass_(mass), gravity_(gravity) {}
+  SrbInitializer(std::shared_ptr<const SrbReferenceManager> referenceManagerPtr, double mass, double gravity,
+                 size_t inputDim = INPUT_DIM)
+      : referenceManagerPtr_(std::move(referenceManagerPtr)), mass_(mass), gravity_(gravity), inputDim_(inputDim) {}
   ~SrbInitializer() override = default;
   SrbInitializer* clone() const override { return new SrbInitializer(*this); }
 
   void compute(ocs2::scalar_t time, const ocs2::vector_t& state, ocs2::scalar_t /*nextTime*/, ocs2::vector_t& input,
                ocs2::vector_t& nextState) override {
-    input = nominalInput(referenceManagerPtr_->getModeAtTime(time), mass_, gravity_);
+    input = nominalInput(referenceManagerPtr_->getModeAtTime(time), mass_, gravity_, inputDim_);
     nextState = state;
   }
 
@@ -74,6 +76,7 @@ class SrbInitializer final : public ocs2::Initializer {
   SrbInitializer(const SrbInitializer& rhs) = default;
   std::shared_ptr<const SrbReferenceManager> referenceManagerPtr_;
   double mass_, gravity_;
+  size_t inputDim_;
 };
 
 }  // namespace legged_mpc
