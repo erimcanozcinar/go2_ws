@@ -4,14 +4,14 @@
 
 #include <ocs2_core/constraint/StateInputConstraint.h>
 
-#include "legged_mpc/SrbReferenceManager.h"
+#include "legged_mpc/MpcReferenceManager.h"
 
 namespace legged_mpc {
 
 /** Swing leg: f_i = 0 (state-input equality, active only while leg i is not in contact). */
 class ZeroForceConstraint final : public ocs2::StateInputConstraint {
  public:
-  ZeroForceConstraint(std::shared_ptr<const SrbReferenceManager> referenceManagerPtr, size_t leg);
+  ZeroForceConstraint(std::shared_ptr<const MpcReferenceManager> referenceManagerPtr, size_t leg);
   ~ZeroForceConstraint() override = default;
   ZeroForceConstraint* clone() const override { return new ZeroForceConstraint(*this); }
 
@@ -25,7 +25,7 @@ class ZeroForceConstraint final : public ocs2::StateInputConstraint {
 
  private:
   ZeroForceConstraint(const ZeroForceConstraint& rhs) = default;
-  std::shared_ptr<const SrbReferenceManager> referenceManagerPtr_;
+  std::shared_ptr<const MpcReferenceManager> referenceManagerPtr_;
   size_t leg_;
 };
 
@@ -43,7 +43,7 @@ class FrictionPyramidConstraint final : public ocs2::StateInputConstraint {
     double fMax = 150.0;
   };
 
-  FrictionPyramidConstraint(std::shared_ptr<const SrbReferenceManager> referenceManagerPtr, size_t leg, Config config);
+  FrictionPyramidConstraint(std::shared_ptr<const MpcReferenceManager> referenceManagerPtr, size_t leg, Config config);
   ~FrictionPyramidConstraint() override = default;
   FrictionPyramidConstraint* clone() const override { return new FrictionPyramidConstraint(*this); }
 
@@ -60,7 +60,7 @@ class FrictionPyramidConstraint final : public ocs2::StateInputConstraint {
   // h = C f + d
   void computeCoefficients(Eigen::Matrix<double, 6, 3>& C, Eigen::Matrix<double, 6, 1>& d) const;
 
-  std::shared_ptr<const SrbReferenceManager> referenceManagerPtr_;
+  std::shared_ptr<const MpcReferenceManager> referenceManagerPtr_;
   size_t leg_;
   Config config_;
 };

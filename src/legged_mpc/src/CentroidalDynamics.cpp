@@ -5,7 +5,7 @@
 namespace legged_mpc {
 
 CentroidalDynamics::CentroidalDynamics(const std::string& urdfFile, double gravity, double footRadius,
-                                       std::shared_ptr<const SrbReferenceManager> referenceManagerPtr, const std::string& modelFolder,
+                                       std::shared_ptr<const MpcReferenceManager> referenceManagerPtr, const std::string& modelFolder,
                                        bool recompileLibraries, bool verbose)
     : ocs2::SystemDynamicsBaseAD(),
       urdfFile_(urdfFile),

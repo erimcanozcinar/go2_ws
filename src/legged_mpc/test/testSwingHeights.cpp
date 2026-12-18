@@ -43,7 +43,8 @@ struct GaitRequest {
 };
 
 // The contact, swing start and height logic of Trajectory::trajGeneration() on flat ground, without estimator and gamepad
-std::vector<Tick> runControlLoop(const std::vector<GaitRequest>& requests, double duration, double startTime = 0.0) {
+std::vector<Tick> runControlLoop(const std::vector<GaitRequest>& requests, double duration, double startTime = 0.0,
+                                 double swingApex = kSwingApex) {
   std::vector<Tick> ticks;
   Gait gait(kDt, false);
   std::array<PolynomialSwingTrajectory, 4> swing;
@@ -74,7 +75,7 @@ std::vector<Tick> runControlLoop(const std::vector<GaitRequest>& requests, doubl
         // landing height: the trajectory layer uses p0, which is the ground except after a restart in the air
         Vec3 pf = p0[i];
         pf.z() = kGround;
-        swing[i].footStepPlanner((gait.getPhaseSwing(i) - s0) / (1.0 - s0), p0[i], pf, kSwingApex);
+        swing[i].footStepPlanner((gait.getPhaseSwing(i) - s0) / (1.0 - s0), p0[i], pf, swingApex);
         pFootWorld[i] = swing[i].getFootPos();
         rate = swing[i].getFootVel().z();
       }
@@ -294,7 +295,8 @@ TEST(SwingHeights, CentroidalMpcFollowsSchedulerProfiles) {
   });
   refMgr->setTargetTrajectories(ocs2::TargetTrajectories({0.0}, {iface.getNominalState()}, {iface.getNominalInput(MODE_STANCE)}));
 
-  auto ticks = runControlLoop(REQUESTS, DURATION);
+  // trajectory layer swing with the mid-swing height of the task file
+  auto ticks = runControlLoop(REQUESTS, DURATION, 0.0, kGround + iface.swingClearance());
   auto mpc = iface.makeMpc();
   ocs2::vector_t x = iface.getNominalState();
   const Vec3 contactOffset = iface.footRadius() * Vec3::UnitZ();
@@ -370,20 +372,16 @@ TEST(SwingHeights, CentroidalMpcFollowsSchedulerProfiles) {
   EXPECT_LE(landingErrSwitch, 1e-2);
 }
 
-// Control loop at 500 Hz in real time next to the MPC thread of the bridge, for both models: all bridge calls of a
-// control tick. The observation stays at the nominal state (no plant), so the first phase (stand) also checks that the
-// references of the bridge are the nominal stance.
-class BridgeTiming : public ::testing::TestWithParam<MpcModel> {};
-
-TEST_P(BridgeTiming, ControlLoop) {
-  const MpcModel model = GetParam();
-  const bool centroidal = model == MpcModel::Centroidal;
-  MpcBridge bridge(centroidal ? LEGGED_MPC_CENTROIDAL_TASK_FILE : LEGGED_MPC_TASK_FILE, GO2_URDF_FILE, false, model);
+// Control loop at 500 Hz in real time next to the MPC thread of the bridge: all bridge calls of a control tick. The
+// observation stays at the nominal state (no plant), so the first phase (stand) also checks that the references of the
+// bridge are the nominal stance.
+TEST(BridgeTiming, ControlLoop) {
+  MpcBridge bridge(LEGGED_MPC_CENTROIDAL_TASK_FILE, GO2_URDF_FILE, false);
   const auto ticks = runControlLoop({{0.5, TROT}}, 8.0);
   const auto& mp = bridge.getInterface().getModelParams();
   Vec3 q[4], dq[4];
   for (int i = 0; i < 4; i++) {
-    q[i] = centroidal ? Vec3(static_cast<const CentroidalMpcInterface&>(bridge.getInterface()).nominalJointPos().segment<3>(3 * i)) : Vec3::Zero();
+    q[i] = bridge.getInterface().nominalJointPos().segment<3>(3 * i);
     dq[i].setZero();
   }
   const Vec3 basePos(0.0, 0.0, mp.nominalBaseHeight);
@@ -402,15 +400,13 @@ TEST_P(BridgeTiming, ControlLoop) {
     PreviewSnapshot snapshot = tick.snapshot;
     snapshot.pos = snapshot.posDes = basePos;
     bridge.setSnapshot(snapshot);
-    bridge.setObservation(t, basePos, Vec3::Zero(), Eigen::Matrix3d::Identity(), Vec3::Zero(), Vec3::Zero(), tick.snapshot.contact, q, dq);
+    bridge.setObservation(t, basePos, Vec3::Zero(), Vec3::Zero(), Vec3::Zero(), tick.snapshot.contact, q, dq);
     const bool valid = bridge.evaluate(t, 0.1) == MpcBridge::Status::Valid;
     if (valid) {
-      bridge.computeBaseReference(tick.snapshot.pFootMeasured, Vec3::UnitZ(), ref);
-      if (centroidal) {
-        bridge.computeFootReference(feet);
-        for (int i = 0; i < 4; i++) finite = finite && feet.pos[i].allFinite() && feet.vel[i].allFinite() && feet.acc[i].allFinite();
-        finite = finite && bridge.plannedJointAcc().allFinite();
-      }
+      bridge.computeBaseReference(Vec3::UnitZ(), ref);
+      bridge.computeFootReference(feet);
+      for (int i = 0; i < 4; i++) finite = finite && feet.pos[i].allFinite() && feet.vel[i].allFinite() && feet.acc[i].allFinite();
+      finite = finite && bridge.plannedJointAcc().allFinite();
       finite = finite && ref.acc.allFinite() && ref.domega.allFinite() && ref.vel.allFinite() && ref.omega.allFinite();
     }
     us.push_back(std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - tic).count());
@@ -423,26 +419,24 @@ TEST_P(BridgeTiming, ControlLoop) {
       standVel = std::max({standVel, ref.vel.norm(), ref.omega.norm()});
       standAcc = std::max({standAcc, ref.acc.norm(), ref.domega.norm()});
       standForce = std::max(standForce, (force - Vec3(0.0, 0.0, mp.mass * mp.gravity)).norm());
-      if (centroidal) {
-        for (int i = 0; i < 4; i++) {
-          standFootZ = std::max(standFootZ, std::abs(feet.pos[i].z() - kGround));
-          standFootVel = std::max(standFootVel, feet.vel[i].norm());
-          standFootAcc = std::max(standFootAcc, feet.acc[i].norm());
-          standQ = std::max({standQ, (feet.q[i] - q[i]).cwiseAbs().maxCoeff(), feet.dq[i].cwiseAbs().maxCoeff()});
-        }
-        standJointAcc = std::max(standJointAcc, bridge.plannedJointAcc().cwiseAbs().maxCoeff());
+      for (int i = 0; i < 4; i++) {
+        standFootZ = std::max(standFootZ, std::abs(feet.pos[i].z() - kGround));
+        standFootVel = std::max(standFootVel, feet.vel[i].norm());
+        standFootAcc = std::max(standFootAcc, feet.acc[i].norm());
+        standQ = std::max({standQ, (feet.q[i] - q[i]).cwiseAbs().maxCoeff(), feet.dq[i].cwiseAbs().maxCoeff()});
       }
+      standJointAcc = std::max(standJointAcc, bridge.plannedJointAcc().cwiseAbs().maxCoeff());
     }
     next += std::chrono::microseconds(2000);
     std::this_thread::sleep_until(next);
   }
   const auto stats = bridge.getStats();
-  std::cout << "  model " << mpcModelName(model) << "\n  bridge calls per control tick [us]: median " << percentile(us, 0.5) << ", p99 "
+  std::cout << "  bridge calls per control tick [us]: median " << percentile(us, 0.5) << ", p99 "
             << percentile(us, 0.99) << ", max " << percentile(us, 1.0) << " (period 2000)\n  MPC solves " << stats.solveCount << ", failed "
             << stats.failCount << ", mean " << stats.meanSolveMs << " ms, max " << stats.maxSolveMs << " ms, valid ticks " << numValid
             << " / " << ticks.size() << "\n  standing references (" << numStand << " ticks): base pose error " << standPos
             << ", twist " << standVel << ", acceleration " << standAcc << ", sum of forces - weight " << standForce << " N";
-  if (centroidal) {
+  {
     std::cout << "\n  standing foot references: height error " << standFootZ << " m, velocity " << standFootVel
               << " m/s, acceleration " << standFootAcc << " m/s^2, joints (angle error, velocity) " << standQ
               << ", joint acceleration " << standJointAcc << " rad/s^2";
@@ -463,8 +457,6 @@ TEST_P(BridgeTiming, ControlLoop) {
   EXPECT_LE(standJointAcc, 1.0);
   EXPECT_TRUE(finite);
 }
-
-INSTANTIATE_TEST_CASE_P(Models, BridgeTiming, ::testing::Values(MpcModel::Srb, MpcModel::Centroidal));
 
 int main(int argc, char** argv) {
   testing::InitGoogleTest(&argc, argv);

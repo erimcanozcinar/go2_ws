@@ -1,4 +1,4 @@
-#include "legged_mpc/SrbModelParams.h"
+#include "legged_mpc/ModelParams.h"
 
 #include <stdexcept>
 
@@ -7,8 +7,8 @@
 
 namespace legged_mpc {
 
-SrbModelParams computeSrbModelParams(const std::string& urdfFile, double nominalBaseHeight) {
-  SrbModelParams params;
+ModelParams computeModelParams(const std::string& urdfFile, double nominalBaseHeight) {
+  ModelParams params;
   params.nominalBaseHeight = nominalBaseHeight;
 
   // Nominal joint angles from the project kinematics (same as the trajectory layer's initial stance)
@@ -26,7 +26,7 @@ SrbModelParams computeSrbModelParams(const std::string& urdfFile, double nominal
   const Eigen::MatrixXd AG = model.getCentroidalMomentumMatrix(genCoord);
 
   params.mass = AG(3, 3);
-  if (!(params.mass > 0.0)) throw std::runtime_error("[computeSrbModelParams] invalid mass from rbdyn");
+  if (!(params.mass > 0.0)) throw std::runtime_error("[computeModelParams] invalid mass from rbdyn");
   const Eigen::Matrix3d S = -AG.block<3, 3>(3, 0) / params.mass;  // [r]x
   params.comOffsetBody << S(2, 1), S(0, 2), S(1, 0);
   params.inertiaBody = AG.block<3, 3>(0, 0);

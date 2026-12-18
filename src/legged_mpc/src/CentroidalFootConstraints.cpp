@@ -8,7 +8,7 @@ namespace legged_mpc {
 
 /* ------------------------------------ CentroidalStanceFootConstraint ------------------------------------ */
 
-CentroidalStanceFootConstraint::CentroidalStanceFootConstraint(std::shared_ptr<const SrbReferenceManager> referenceManagerPtr, size_t leg)
+CentroidalStanceFootConstraint::CentroidalStanceFootConstraint(std::shared_ptr<const MpcReferenceManager> referenceManagerPtr, size_t leg)
     : ocs2::StateInputConstraint(ocs2::ConstraintOrder::Linear), referenceManagerPtr_(std::move(referenceManagerPtr)), leg_(leg) {}
 
 ocs2::vector_t CentroidalStanceFootConstraint::getValue(ocs2::scalar_t /*time*/, const ocs2::vector_t& /*state*/,
@@ -30,7 +30,7 @@ ocs2::VectorFunctionLinearApproximation CentroidalStanceFootConstraint::getLinea
 
 /* ----------------------------------- CentroidalSwingHeightConstraint ------------------------------------ */
 
-CentroidalSwingHeightConstraint::CentroidalSwingHeightConstraint(std::shared_ptr<const SrbReferenceManager> referenceManagerPtr, size_t leg,
+CentroidalSwingHeightConstraint::CentroidalSwingHeightConstraint(std::shared_ptr<const MpcReferenceManager> referenceManagerPtr, size_t leg,
                                                                  double positionGain)
     : ocs2::StateInputConstraint(ocs2::ConstraintOrder::Linear),
       referenceManagerPtr_(std::move(referenceManagerPtr)),
@@ -64,7 +64,7 @@ ocs2::VectorFunctionLinearApproximation CentroidalSwingHeightConstraint::getLine
 
 /* --------------------------------------- CentroidalSwingShapeCost --------------------------------------- */
 
-CentroidalSwingShapeCost::CentroidalSwingShapeCost(std::shared_ptr<const SrbReferenceManager> referenceManagerPtr, size_t leg,
+CentroidalSwingShapeCost::CentroidalSwingShapeCost(std::shared_ptr<const MpcReferenceManager> referenceManagerPtr, size_t leg,
                                                    double weight, double endWeightRatio)
     : referenceManagerPtr_(std::move(referenceManagerPtr)), leg_(leg), weight_(weight), endWeightRatio_(endWeightRatio) {}
 

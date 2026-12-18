@@ -70,7 +70,7 @@ TEST(FootKinematics, LegOrder) {
   }
 }
 
-// Same rotation convention as the single rigid body flow map, which uses the OCS2 function
+// Same rotation convention as the flow map, which uses the OCS2 function
 TEST(FootKinematics, RotationMatchesOcs2) {
   Sampler rnd;
   double err = 0.0;

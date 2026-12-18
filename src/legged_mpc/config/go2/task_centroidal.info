@@ -85,7 +85,7 @@ jointLimits
   velocityBarrierDelta     0.2         ; [rad/s]
 }
 
-; Running body state weights (diagonal), given as in the fixed foothold model: [position, Euler angles, CoM velocity,
+; Running body state weights (diagonal), given for the base motion: [position, Euler angles, CoM velocity,
 ; angular velocity]. Position = base frame origin. The interface reorders them to the state and converts the angular
 ; velocity weights to k/m with the nominal composite inertia.
 Q_diag

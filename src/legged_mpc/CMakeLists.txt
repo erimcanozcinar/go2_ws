@@ -34,13 +34,11 @@ include_directories(
 )
 
 add_library(${PROJECT_NAME}
-  src/SrbModelParams.cpp
+  src/ModelParams.cpp
   src/FootholdPlan.cpp
-  src/SrbReferenceManager.cpp
-  src/SrbDynamics.cpp
-  src/SrbConstraints.cpp
-  src/SrbCost.cpp
-  src/SrbMpcInterface.cpp
+  src/MpcReferenceManager.cpp
+  src/ForceConstraints.cpp
+  src/TrackingCost.cpp
   src/WarmStartGuard.cpp
   src/CentroidalPreComputation.cpp
   src/CentroidalDynamics.cpp
@@ -57,16 +55,8 @@ target_link_libraries(${PROJECT_NAME}
 )
 target_compile_options(${PROJECT_NAME} PUBLIC ${OCS2_CXX_FLAGS})
 
-# Robot-free test (no ROS controller): stance and fixed trot, timing of warm-started single SQP iterations
-add_executable(srb_mpc_standalone test/srbMpcStandalone.cpp)
-target_link_libraries(srb_mpc_standalone ${PROJECT_NAME} ${catkin_LIBRARIES})
-target_compile_options(srb_mpc_standalone PRIVATE ${OCS2_CXX_FLAGS})
-target_compile_definitions(srb_mpc_standalone PRIVATE
-  LEGGED_MPC_TASK_FILE="${CMAKE_CURRENT_SOURCE_DIR}/config/go2/task.info"
-  GO2_URDF_FILE="${CMAKE_CURRENT_SOURCE_DIR}/../legged_examples/legged_unitree/legged_unitree_description/urdf/go2/go2.urdf"
-)
-
-# Same for the centroidal model: stand, trot in place, forward trot, lateral push; footholds chosen by the MPC
+# Robot-free test (no ROS controller), timing of warm-started SQP iterations
+# Scenarios: stand, trot in place, forward trot, lateral push; footholds chosen by the MPC
 add_executable(centroidal_mpc_standalone test/centroidalMpcStandalone.cpp)
 target_link_libraries(centroidal_mpc_standalone ${PROJECT_NAME} ${catkin_LIBRARIES})
 target_compile_options(centroidal_mpc_standalone PRIVATE ${OCS2_CXX_FLAGS})
@@ -102,7 +92,6 @@ if(CATKIN_ENABLE_TESTING)
   target_link_libraries(test_swing_heights ${PROJECT_NAME} ${catkin_LIBRARIES})
   target_compile_options(test_swing_heights PRIVATE ${OCS2_CXX_FLAGS})
   target_compile_definitions(test_swing_heights PRIVATE
-    LEGGED_MPC_TASK_FILE="${CMAKE_CURRENT_SOURCE_DIR}/config/go2/task.info"
     LEGGED_MPC_CENTROIDAL_TASK_FILE="${CMAKE_CURRENT_SOURCE_DIR}/config/go2/task_centroidal.info"
     GO2_URDF_FILE="${CMAKE_CURRENT_SOURCE_DIR}/../legged_examples/legged_unitree/legged_unitree_description/urdf/go2/go2.urdf"
   )

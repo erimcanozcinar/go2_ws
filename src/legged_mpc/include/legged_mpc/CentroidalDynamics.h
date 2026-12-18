@@ -6,7 +6,7 @@
 #include <ocs2_core/dynamics/SystemDynamicsBaseAD.h>
 
 #include "legged_mpc/CentroidalDefinitions.h"
-#include "legged_mpc/SrbReferenceManager.h"
+#include "legged_mpc/MpcReferenceManager.h"
 
 namespace legged_mpc {
 
@@ -17,7 +17,7 @@ namespace legged_mpc {
 class CentroidalDynamics final : public ocs2::SystemDynamicsBaseAD {
  public:
   CentroidalDynamics(const std::string& urdfFile, double gravity, double footRadius,
-                     std::shared_ptr<const SrbReferenceManager> referenceManagerPtr, const std::string& modelFolder, bool recompileLibraries,
+                     std::shared_ptr<const MpcReferenceManager> referenceManagerPtr, const std::string& modelFolder, bool recompileLibraries,
                      bool verbose);
   ~CentroidalDynamics() override = default;
   CentroidalDynamics* clone() const override { return new CentroidalDynamics(*this); }
@@ -34,7 +34,7 @@ class CentroidalDynamics final : public ocs2::SystemDynamicsBaseAD {
   std::string urdfFile_;
   double gravity_;
   double footRadius_;
-  std::shared_ptr<const SrbReferenceManager> referenceManagerPtr_;
+  std::shared_ptr<const MpcReferenceManager> referenceManagerPtr_;
 };
 
 }  // namespace legged_mpc

@@ -42,26 +42,16 @@ namespace legged
 
     n.param("mpc_max_solution_age", mpcMaxSolutionAge, 0.1);
     if (useMpc) {
-      // mpc_model: srb (single rigid body, footholds from the trajectory layer) | centroidal (Liu, Xiao, Li 2024)
-      std::string modelName, taskFile;
-      n.param<std::string>("mpc_model", modelName, "srb");
-      legged_mpc::MpcModel mpcModel;
-      try {
-        mpcModel = legged_mpc::mpcModelFromString(modelName);
-      } catch (const std::exception& e) {
-        ROS_ERROR("Go2WBC | %s", e.what());
-        return false;
-      }
-      const std::string defaultTask = mpcModel == legged_mpc::MpcModel::Centroidal ? "task_centroidal.info" : "task.info";
-      n.param<std::string>("mpc_task_file", taskFile, ros::package::getPath("legged_mpc") + "/config/go2/" + defaultTask);
+      std::string taskFile;
+      n.param<std::string>("mpc_task_file", taskFile, ros::package::getPath("legged_mpc") + "/config/go2/task_centroidal.info");
       const std::string urdfFile = "/home/erim/go2_ws/src/legged_examples/legged_unitree/legged_unitree_description/urdf/go2/go2.urdf";
       try {
-        mpcBridge.reset(new legged_mpc::MpcBridge(taskFile, urdfFile, true, mpcModel));
+        mpcBridge.reset(new legged_mpc::MpcBridge(taskFile, urdfFile, true));
       } catch (const std::exception& e) {
         ROS_ERROR("Go2WBC | MPC bridge could not be created: %s", e.what());
         return false;
       }
-      ROS_INFO("Go2WBC | MPC bridge created, model %s, task file %s", legged_mpc::mpcModelName(mpcModel), taskFile.c_str());
+      ROS_INFO("Go2WBC | centroidal MPC bridge created, task file %s", taskFile.c_str());
     }
     
     lowStates.imu.acc.setZero();
@@ -217,20 +207,18 @@ namespace legged
       const double tMpc = time.toSec();   // monotonic across controller restarts
       traj->getPreviewSnapshot(mpcSnapshot, tMpc);
       mpcBridge->setSnapshot(mpcSnapshot);
-      mpcBridge->setObservation(tMpc, estResult.pos, estResult.rpy, estResult.rBody2World, estResult.vWorld,
-                                estResult.omegaWorld, desStates.contactStates, lowStates.qJoint, lowStates.dqJoint);
+      mpcBridge->setObservation(tMpc, estResult.pos, estResult.rpy, estResult.vWorld, estResult.omegaWorld,
+                                desStates.contactStates, lowStates.qJoint, lowStates.dqJoint);
       const legged_mpc::MpcBridge::Status mpcStatus = mpcBridge->evaluate(tMpc, mpcMaxSolutionAge);
 
       if (mpcStatus == legged_mpc::MpcBridge::Status::Valid) {
         const Eigen::Vector3d n = legged_mpc::MpcBridge::terrainNormalFromSlope(mpcSnapshot.rpyDes(0), mpcSnapshot.rpyDes(1), mpcSnapshot.yaw);
-        if (mpcBridge->getModel() == legged_mpc::MpcModel::Centroidal) {
-          // the centroidal MPC plans the feet itself: swing foot references of the WBC from its plan
-          mpcBridge->computeFootReference(mpcFeet);
-          desStates.pFootWorld_des = mpcFeet.pos;
-          desStates.vFootWorld_des = mpcFeet.vel;
-          desStates.aFootWorld_des = mpcFeet.acc;
-        }
-        mpcBridge->computeBaseReference(desStates.pFootWorld_des, n, mpcRef);
+        // the MPC plans the feet itself: swing foot references of the WBC from its plan
+        mpcBridge->computeFootReference(mpcFeet);
+        desStates.pFootWorld_des = mpcFeet.pos;
+        desStates.vFootWorld_des = mpcFeet.vel;
+        desStates.aFootWorld_des = mpcFeet.acc;
+        mpcBridge->computeBaseReference(n, mpcRef);
         desStates.pos_des = mpcRef.pos;
         desStates.rpy_des = mpcRef.rpy;
         desStates.vWorld_des = mpcRef.vel;
@@ -269,8 +257,8 @@ namespace legged
     wbc->run(genCoord, genVel);
     tauFF << wbc->getJointTorques()[0], wbc->getJointTorques()[1], wbc->getJointTorques()[2], wbc->getJointTorques()[3];
     dqRef << wbc->getJointVelDes()[0], wbc->getJointVelDes()[1], wbc->getJointVelDes()[2], wbc->getJointVelDes()[3];
-    if (mpcBridge && !mpcFallback && mpcBridge->getModel() == legged_mpc::MpcModel::Centroidal) {
-      // joint PD references from the plan of the centroidal MPC (joint angles are states, joint velocities inputs)
+    if (mpcBridge && !mpcFallback) {
+      // joint PD references from the plan of the MPC (joint angles are states, joint velocities inputs)
       for (int i = 0; i < 4; i++) {
         qRef.segment<3>(3*i) = mpcFeet.q[i];
         dqRef.segment<3>(3*i) = mpcFeet.dq[i];

@@ -10,7 +10,7 @@
 #include "legged_mpc/CentroidalFootConstraints.h"
 #include "legged_mpc/CentroidalModel.h"
 #include "legged_mpc/CentroidalPreComputation.h"
-#include "legged_mpc/SrbModelParams.h"
+#include "legged_mpc/ModelParams.h"
 
 using namespace legged_mpc;
 using ocs2::vector_t;
@@ -25,7 +25,7 @@ class CentroidalFootTest : public ::testing::Test {
   static void SetUpTestSuite() {
     static RigidBodyModel<double> modelInstance(GO2_URDF_FILE, ReferenceFrame::GLOBAL);
     model = &modelInstance;
-    nominal = computeSrbModelParams(GO2_URDF_FILE, 0.30);
+    nominal = computeModelParams(GO2_URDF_FILE, 0.30);
     preComp.reset(new CentroidalPreComputation(GO2_URDF_FILE, "/tmp/legged_mpc/test_centroidal", true, false));
 
     // trot support: RF and LH in contact, LF and RH swinging over [0, 0.3] s on inclined ground
@@ -35,7 +35,7 @@ class CentroidalFootTest : public ::testing::Test {
     contact_flag_t flags = {true, false, false, true};
     ocs2::ModeSchedule modeSchedule({}, {contactFlagsToMode(flags)});
     ocs2::TargetTrajectories target({0.0}, {vector_t::Zero(CENTROIDAL_STATE_DIM)}, {vector_t::Zero(CENTROIDAL_INPUT_DIM)});
-    referenceManager.reset(new SrbReferenceManager(target, modeSchedule, plan));
+    referenceManager.reset(new MpcReferenceManager(target, modeSchedule, plan));
   }
   static void TearDownTestSuite() { preComp.reset(); referenceManager.reset(); }
 
@@ -80,15 +80,15 @@ class CentroidalFootTest : public ::testing::Test {
   }
 
   static RigidBodyModel<double>* model;
-  static SrbModelParams nominal;
+  static ModelParams nominal;
   static std::unique_ptr<CentroidalPreComputation> preComp;
-  static std::shared_ptr<SrbReferenceManager> referenceManager;
+  static std::shared_ptr<MpcReferenceManager> referenceManager;
   std::mt19937 rng{7};
 };
 RigidBodyModel<double>* CentroidalFootTest::model = nullptr;
-SrbModelParams CentroidalFootTest::nominal;
+ModelParams CentroidalFootTest::nominal;
 std::unique_ptr<CentroidalPreComputation> CentroidalFootTest::preComp;
-std::shared_ptr<SrbReferenceManager> CentroidalFootTest::referenceManager;
+std::shared_ptr<MpcReferenceManager> CentroidalFootTest::referenceManager;
 }  // namespace
 
 // Base velocity -> momentum (A u) -> base velocity

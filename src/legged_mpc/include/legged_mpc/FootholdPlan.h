@@ -4,17 +4,10 @@
 #include <vector>
 #include <Eigen/Dense>
 
-#include "legged_mpc/SrbDefinitions.h"
+#include "legged_mpc/CentroidalDefinitions.h"
 #include "legged_trajectory/TrajectoryPreview.hpp"
 
 namespace legged_mpc {
-
-// One stance phase of one leg: the foot stays at pos (world frame, contact point) during [tStart, tEnd]
-struct StanceSegment {
-  double tStart;
-  double tEnd;
-  Eigen::Vector3d pos;
-};
 
 // One swing phase of one leg: height of the foot point (foot sphere center) along the terrain normal, n.s [m].
 // A swing restarted in the air by a gait switch starts before the end of the previous segment and replaces it.
@@ -26,19 +19,11 @@ struct SwingHeightSegment {
   double touchDown;  // height at tEnd
 };
 
-// Foot references over the horizon, not optimized. Fixed foothold model: stance positions (time-varying parameter of the
-// SRB dynamics). Joint kinematics model: swing height profiles (the stance positions are left empty).
+// Foot references over the horizon, not optimized: swing height profiles and the terrain normal. The footholds
+// themselves are chosen by the MPC.
 struct FootholdPlan {
-  std::array<std::vector<StanceSegment>, NUM_LEGS> legs;  // per leg, sorted by time
   std::array<std::vector<SwingHeightSegment>, NUM_LEGS> swings;  // per leg, sorted by time
   Eigen::Vector3d terrainNormal = Eigen::Vector3d::UnitZ(); // world frame
-
-  /**
-   * Foot position of a leg at time t. Inside a stance segment its position; in swing the position of the next
-   * touchdown (irrelevant for the dynamics since the swing force is constrained to zero); after the last segment
-   * the last position. Returns zero if the leg has no segment.
-   */
-  Eigen::Vector3d getFoothold(size_t leg, double t) const;
 
   /**
    * Swing height reference of a leg and its time derivative: vertical part of the trajectory layer's polynomial swing

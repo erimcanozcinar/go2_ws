@@ -3,19 +3,43 @@
 #include <iostream>
 #include <stdexcept>
 
+#include <boost/filesystem.hpp>
 #include <urdf/model.h>
 
 #include <ocs2_core/misc/LoadData.h>
 #include <ocs2_core/penalties/penalties/RelaxedBarrierPenalty.h>
 #include <ocs2_core/soft_constraint/StateInputSoftBoxConstraint.h>
+#include <ocs2_core/soft_constraint/StateInputSoftConstraint.h>
 
 #include "legged_mpc/CentroidalDynamics.h"
 #include "legged_mpc/CentroidalFootConstraints.h"
 #include "legged_mpc/CentroidalPreComputation.h"
 #include "legged_mpc/FootKinematics.h"
-#include "legged_mpc/SrbCost.h"
+#include "legged_mpc/TrackingCost.h"
+#include "legged_mpc/WarmStartGuard.h"
 
 namespace legged_mpc {
+
+namespace {
+// Order of the body weights in the task file (Q_diag, Qf_diag)
+constexpr int NUM_BODY_WEIGHTS = 12;
+constexpr int W_POS = 0, W_EULER = 3, W_VEL = 6, W_OMEGA = 9;
+
+ocs2::vector_t loadDiagonal(const std::string& file, const std::string& name, size_t size) {
+  ocs2::vector_t diag(size);
+  ocs2::loadData::loadEigenMatrix(file, name, diag);
+  return diag;
+}
+
+// Diagonal built by repeating the 3 elements of one leg for all legs
+ocs2::vector_t loadLegDiagonal(const std::string& file, const std::string& name) {
+  ocs2::vector_t leg(3);
+  ocs2::loadData::loadEigenMatrix(file, name, leg);
+  ocs2::vector_t diag(3 * NUM_LEGS);
+  for (size_t i = 0; i < NUM_LEGS; i++) diag.segment<3>(3 * i) = leg;
+  return diag;
+}
+}  // namespace
 
 CentroidalMpcInterface::JointLimits loadJointLimits(const std::string& urdfFile) {
   urdf::Model model;
@@ -37,10 +61,37 @@ CentroidalMpcInterface::JointLimits loadJointLimits(const std::string& urdfFile)
 }
 
 CentroidalMpcInterface::CentroidalMpcInterface(const std::string& taskFile, const std::string& urdfFile, bool verbose)
-    : SrbMpcInterface(CommonOnly(), taskFile, urdfFile, verbose), urdfFile_(urdfFile) {
+    : urdfFile_(urdfFile) {
+  if (!boost::filesystem::exists(taskFile)) throw std::runtime_error("[CentroidalMpcInterface] task file not found: " + taskFile);
+  if (!boost::filesystem::exists(urdfFile)) throw std::runtime_error("[CentroidalMpcInterface] URDF not found: " + urdfFile);
+
+  // Model
+  double nominalBaseHeight = 0.3;
+  ocs2::loadData::loadCppDataType(taskFile, "model.nominalBaseHeight", nominalBaseHeight);
+  ocs2::loadData::loadCppDataType(taskFile, "model.modelFolder", modelFolder_);
+  ocs2::loadData::loadCppDataType(taskFile, "model.recompileLibraries", recompileLibraries_);
+  ocs2::loadData::loadCppDataType(taskFile, "model.verbose", modelVerbose_);
   ocs2::loadData::loadCppDataType(taskFile, "model.footRadius", footRadius_);
   ocs2::loadData::loadCppDataType(taskFile, "swingHeight.clearance", swingClearance_);
+  modelParams_ = computeModelParams(urdfFile, nominalBaseHeight);
   jointLimits_ = loadJointLimits(urdfFile);
+  if (verbose) {
+    std::cerr << "[CentroidalMpcInterface] mass " << modelParams_.mass << " kg\n"
+              << "  CoM offset (body, nominal stance) " << modelParams_.comOffsetBody.transpose() << "\n"
+              << "  inertia (body, about CoM, nominal stance)\n"
+              << modelParams_.inertiaBody << "\n";
+  }
+
+  // Solver settings
+  mpcSettings_ = ocs2::mpc::loadSettings(taskFile, "mpc", verbose);
+  sqpSettings_ = ocs2::sqp::loadSettings(taskFile, "sqp", verbose);
+
+  // Friction / normal force bounds
+  ocs2::loadData::loadCppDataType(taskFile, "frictionConstraint.frictionCoefficient", frictionConfig_.frictionCoefficient);
+  ocs2::loadData::loadCppDataType(taskFile, "frictionConstraint.fMin", frictionConfig_.fMin);
+  ocs2::loadData::loadCppDataType(taskFile, "frictionConstraint.fMax", frictionConfig_.fMax);
+  ocs2::loadData::loadCppDataType(taskFile, "frictionConstraint.barrierMu", barrierMu_);
+  ocs2::loadData::loadCppDataType(taskFile, "frictionConstraint.barrierDelta", barrierDelta_);
 
   // Nominal stance: the foot point (sphere center) is one foot radius above the ground
   for (size_t i = 0; i < NUM_LEGS; i++) {
@@ -50,31 +101,36 @@ CentroidalMpcInterface::CentroidalMpcInterface(const std::string& taskFile, cons
     nominalJointPos_.segment<3>(3 * i) = leg.calcJointPos(foot);
   }
 
-  createReferenceManager();
+  // Reference manager: starts standing at the nominal state
+  referenceManagerPtr_ = std::make_shared<MpcReferenceManager>(
+      ocs2::TargetTrajectories({0.0}, {getNominalState()}, {getNominalInput(MODE_STANCE)}), ocs2::ModeSchedule({}, {MODE_STANCE}),
+      FootholdPlan());
+
+  problemPtr_ = std::make_unique<ocs2::OptimalControlProblem>();
 
   problemPtr_->preComputationPtr.reset(new CentroidalPreComputation(urdfFile, modelFolder_, recompileLibraries_, modelVerbose_));
   problemPtr_->dynamicsPtr = std::make_unique<CentroidalDynamics>(urdfFile, modelParams_.gravity, footRadius_, referenceManagerPtr_,
                                                                   modelFolder_, recompileLibraries_, modelVerbose_);
 
   // Costs. Task file order [p, euler, v, omega] -> state order [v, k / m, p, euler]; k / m = (I_G / m) omega
-  const ocs2::vector_t Qbody = loadDiagonal(taskFile, "Q_diag", STATE_DIM).diagonal();
-  const ocs2::vector_t Qfbody = loadDiagonal(taskFile, "Qf_diag", STATE_DIM).diagonal();
+  const ocs2::vector_t Qbody = loadDiagonal(taskFile, "Q_diag", NUM_BODY_WEIGHTS);
+  const ocs2::vector_t Qfbody = loadDiagonal(taskFile, "Qf_diag", NUM_BODY_WEIGHTS);
   const Eigen::Vector3d inertiaOverMass = modelParams_.inertiaBody.diagonal() / modelParams_.mass;
   auto bodyWeights = [&](const ocs2::vector_t& w) {
     ocs2::vector_t out(12);
-    out.segment<3>(IDX_C_VCOM) = w.segment<3>(IDX_VEL);
-    out.segment<3>(IDX_C_ANG) = w.segment<3>(IDX_OMEGA).cwiseQuotient(inertiaOverMass.cwiseAbs2());
-    out.segment<3>(IDX_C_POS) = w.segment<3>(IDX_POS);
-    out.segment<3>(IDX_C_EULER) = w.segment<3>(IDX_EULER);
+    out.segment<3>(IDX_C_VCOM) = w.segment<3>(W_VEL);
+    out.segment<3>(IDX_C_ANG) = w.segment<3>(W_OMEGA).cwiseQuotient(inertiaOverMass.cwiseAbs2());
+    out.segment<3>(IDX_C_POS) = w.segment<3>(W_POS);
+    out.segment<3>(IDX_C_EULER) = w.segment<3>(W_EULER);
     return out;
   };
   ocs2::vector_t Q(CENTROIDAL_STATE_DIM), Qf(CENTROIDAL_STATE_DIM), R(CENTROIDAL_INPUT_DIM);
   Q << bodyWeights(Qbody), loadLegDiagonal(taskFile, "Q_joint_leg_diag");
   Qf << bodyWeights(Qfbody), loadLegDiagonal(taskFile, "Qf_joint_leg_diag");
   R << loadLegDiagonal(taskFile, "R_leg_diag"), loadLegDiagonal(taskFile, "R_joint_vel_leg_diag");
-  problemPtr_->costPtr->add("tracking", std::make_unique<SrbTrackingCost>(Q.asDiagonal(), R.asDiagonal(), referenceManagerPtr_,
+  problemPtr_->costPtr->add("tracking", std::make_unique<TrackingCost>(Q.asDiagonal(), R.asDiagonal(), referenceManagerPtr_,
                                                                           modelParams_.mass, modelParams_.gravity));
-  problemPtr_->finalCostPtr->add("final", std::make_unique<SrbFinalCost>(Qf.asDiagonal()));
+  problemPtr_->finalCostPtr->add("final", std::make_unique<FinalCost>(Qf.asDiagonal()));
 
   // Constraints (equations 7-8): stance 3 (foot velocity), swing 3 (force) + 1 (height), friction pyramid (soft)
   double swingHeightGain = 10.0;
@@ -103,7 +159,7 @@ CentroidalMpcInterface::CentroidalMpcInterface(const std::string& taskFile, cons
     }
   }
 
-  initializerPtr_ = std::make_unique<SrbInitializer>(referenceManagerPtr_, modelParams_.mass, modelParams_.gravity, CENTROIDAL_INPUT_DIM);
+  initializerPtr_ = std::make_unique<NominalInitializer>(referenceManagerPtr_, modelParams_.mass, modelParams_.gravity, CENTROIDAL_INPUT_DIM);
 
   if (verbose) {
     std::cerr << "[CentroidalMpcInterface] Q diag " << Q.transpose() << "\n  Qf diag " << Qf.transpose() << "\n  R diag " << R.transpose()
@@ -113,6 +169,25 @@ CentroidalMpcInterface::CentroidalMpcInterface(const std::string& taskFile, cons
               << jointLimits_.qMin.head<3>().transpose() << ", q max " << jointLimits_.qMax.head<3>().transpose() << ", dq max "
               << jointLimits_.dqMax.head<3>().transpose() << "\n";
   }
+}
+
+void CentroidalMpcInterface::addForceConstraints() {
+  for (size_t i = 0; i < NUM_LEGS; i++) {
+    const std::string leg = std::to_string(i);
+    problemPtr_->equalityConstraintPtr->add("zeroForce_" + leg, std::make_unique<ZeroForceConstraint>(referenceManagerPtr_, i));
+
+    std::unique_ptr<ocs2::StateInputConstraint> friction(new FrictionPyramidConstraint(referenceManagerPtr_, i, frictionConfig_));
+    std::unique_ptr<ocs2::PenaltyBase> penalty(new ocs2::RelaxedBarrierPenalty({barrierMu_, barrierDelta_}));
+    problemPtr_->softConstraintPtr->add("friction_" + leg,
+                                        std::make_unique<ocs2::StateInputSoftConstraint>(std::move(friction), std::move(penalty)));
+  }
+}
+
+std::unique_ptr<ocs2::SqpMpc> CentroidalMpcInterface::makeMpc() const {
+  auto mpc = std::make_unique<ocs2::SqpMpc>(mpcSettings_, sqpSettings_, *problemPtr_, *initializerPtr_);
+  mpc->getSolverPtr()->setReferenceManager(referenceManagerPtr_);
+  mpc->getSolverPtr()->addSynchronizedModule(std::make_shared<WarmStartGuard>(*mpc->getSolverPtr()));
+  return mpc;
 }
 
 void CentroidalMpcInterface::addJointLimits(const std::string& taskFile) {

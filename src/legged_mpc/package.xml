@@ -2,7 +2,7 @@
 <package format="2">
   <name>legged_mpc</name>
   <version>0.0.1</version>
-  <description>Single rigid body MPC for Go2 built on the OCS2 core (SQP + HPIPM), without Pinocchio.</description>
+  <description>Centroidal NMPC for Go2 built on the OCS2 core (SQP + HPIPM), without Pinocchio.</description>
   <maintainer email="erimcanozcinar@todo.todo">erimcanozcinar</maintainer>
   <license>TODO</license>
 

@@ -92,13 +92,13 @@ private:
 
     bool useMpc = false;    // ROS param "use_mpc" of the controller (default false)
 
-    // MPC bridge (created when use_mpc is true): the SRB MPC runs in its own thread, follows the trajectory layer
-    // and gives the WBC its base references and contact forces; safety fallback to the old behaviour per tick.
+    // MPC bridge (created when use_mpc is true): the centroidal MPC runs in its own thread, follows the gait schedule
+    // and gives the WBC its base, foot and joint references and contact forces; safety fallback to the old behaviour per tick.
     double mpcMaxSolutionAge = 0.1;                       // [s] older solutions are treated as invalid
     std::unique_ptr<legged_mpc::MpcBridge> mpcBridge;
     PreviewSnapshot mpcSnapshot;
     legged_mpc::MpcBridge::BaseReference mpcRef;
-    legged_mpc::MpcBridge::FootReference mpcFeet;   // mpc_model: centroidal
+    legged_mpc::MpcBridge::FootReference mpcFeet;
     bool mpcFallback = false;          // use_mpc: last tick ran the old behaviour
     ros::Time mpcLastWarn;
 

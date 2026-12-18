@@ -6,7 +6,7 @@
 
 #include "legged_common/kinematics.hpp"
 #include "legged_common/matTools.hpp"
-#include "legged_mpc/SrbDefinitions.h"
+#include "legged_mpc/CentroidalDefinitions.h"
 
 namespace legged_mpc {
 
@@ -17,7 +17,7 @@ namespace legged_mpc {
  * Foot point: foot sphere center (as Leg::calcFootPos); the contact point lies one foot radius below it.
  * Leg index: project order, 0 RF, 1 LF, 2 RH, 3 LH.
  * The base motion is given at a reference point fixed to the base, refOffset = base origin -> reference point in the
- * body frame: zero for the base origin, SrbModelParams::comOffsetBody for the CoM (the MPC state).
+ * body frame: zero for the base origin, ModelParams::comOffsetBody for the CoM (the MPC state).
  *
  * Leg::calcFootPos writes to a member, so every call works on its own Leg object. This makes the functions safe to
  * call from the MPC thread and the control loop. No heap allocation for double.

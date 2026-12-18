@@ -8,8 +8,7 @@ controllers:
     type: legged/Go2DampingMode
   go2_wbc_controller:
     type: legged/Go2WBC
-    use_mpc: true   # true: WBC uses the MPC plan (base acceleration feedforward, vertical velocity, contact forces)
+    use_mpc: true   # true: WBC uses the plan of the centroidal MPC (base and swing foot references, contact forces, joint references)
     # Optional (defaults in Go2WBC.cpp):
     # mpc_max_solution_age: 0.1    # [s] older MPC solutions -> safety fallback to the trajectory layer references
-    mpc_model: centroidal               # srb | centroidal (centroidal: feet and joint references from the MPC plan)
-    # mpc_task_file: <legged_mpc>/config/go2/task.info   (centroidal: task_centroidal.info)
+    # mpc_task_file: <legged_mpc>/config/go2/task_centroidal.info

@@ -1,13 +1,40 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
-
-#include "legged_mpc/SrbDefinitions.h"
 
 namespace legged_mpc {
 
-// Centroidal model (Liu, Xiao, Li 2024, equations 3-5). Leg order as in SrbDefinitions.h: 0 RF, 1 LF, 2 RH, 3 LH;
-// joints HAA, HFE, KFE within a leg.
+// Leg order follows the project: 0 RF, 1 LF, 2 RH (RB in code), 3 LH (LB in code)
+constexpr size_t NUM_LEGS = 4;
+
+// Mode = 4 bit contact mask, bit i set <=> leg i in contact (project leg order)
+using contact_flag_t = std::array<bool, NUM_LEGS>;
+
+constexpr size_t MODE_STANCE = 0b1111;  // 15
+constexpr size_t MODE_FLY = 0b0000;      // 0
+
+inline size_t contactFlagsToMode(const contact_flag_t& flags) {
+  size_t mode = 0;
+  for (size_t i = 0; i < NUM_LEGS; i++) {
+    if (flags[i]) mode |= (size_t(1) << i);
+  }
+  return mode;
+}
+
+inline contact_flag_t modeToContactFlags(size_t mode) {
+  contact_flag_t flags;
+  for (size_t i = 0; i < NUM_LEGS; i++) flags[i] = ((mode >> i) & 1u) != 0;
+  return flags;
+}
+
+inline size_t numContacts(size_t mode) {
+  size_t n = 0;
+  for (size_t i = 0; i < NUM_LEGS; i++) n += (mode >> i) & 1u;
+  return n;
+}
+
+// Centroidal model (Liu, Xiao, Li 2024, equations 3-5). Joints HAA, HFE, KFE within a leg.
 //
 // State x (24): [h / m (6), base pose (6), joint angles (12)]
 //   h / m : normalized centroidal momentum, world axes: l / m = CoM velocity (3), k / m = angular momentum about the CoM / mass (3)

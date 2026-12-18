@@ -17,23 +17,12 @@
 #include <rbdyn/RigidBodyModel.hpp>
 
 #include "legged_mpc/CentroidalMpcInterface.h"
-#include "legged_mpc/SrbMpcInterface.h"
 #include "legged_trajectory/TrajectoryPreview.hpp"
 
 namespace legged_mpc {
 
 /**
- * Srb: single rigid body, footholds from the trajectory layer (12 states, SrbDefinitions.h).
- * Centroidal: centroidal dynamics with joints, the MPC chooses the footholds (24 states, CentroidalDefinitions.h).
- */
-enum class MpcModel { Srb, Centroidal };
-
-/** "srb" or "centroidal"; throws on anything else. */
-MpcModel mpcModelFromString(const std::string& name);
-const char* mpcModelName(MpcModel model);
-
-/**
- * Connects the 500 Hz control loop with the MPC (either model) running in its own thread (one process, no ROS).
+ * Connects the 500 Hz control loop with the centroidal MPC running in its own thread (one process, no ROS).
  *
  * Control thread (real time, never waits for the MPC):
  *   setSnapshot()    try_lock copy of the fixed size trajectory snapshot (skipped this tick if the MPC thread holds it)
@@ -41,8 +30,8 @@ const char* mpcModelName(MpcModel model);
  *   evaluate()       updatePolicy (try_lock) + evaluatePolicy at the current time
  *
  * MPC thread: advanceMpc() in a loop. Inside the solver's preSolverRun() the reference manager callback copies the
- * latest snapshot and builds mode schedule, foothold plan (Srb: contact points, Centroidal: swing heights) and target
- * trajectories from it, so all three are fixed for the whole solve (OCS2 solver synchronized references).
+ * latest snapshot and builds mode schedule, swing height profiles and target trajectories
+ * from it, so all three are fixed for the whole solve (OCS2 solver synchronized references).
  *
  * Time base: the controller time given with the snapshot and the observation (same clock).
  */
@@ -70,7 +59,7 @@ class MpcBridge {
     }
   };
 
-  MpcBridge(const std::string& taskFile, const std::string& urdfFile, bool verbose = true, MpcModel model = MpcModel::Srb);
+  MpcBridge(const std::string& taskFile, const std::string& urdfFile, bool verbose = true);
   ~MpcBridge();
 
   MpcBridge(const MpcBridge&) = delete;
@@ -86,11 +75,11 @@ class MpcBridge {
   /**
    * Control thread: current measured state. Base pose/twist in the world frame (rpy unwrapped, ZYX), contact flags of
    * the gait scheduler (planned contact, legs RF, LF, RH, LH), measured joint angles and velocities (HAA, HFE, KFE per
-   * leg; used by the centroidal model only: momentum h = A(q) [omega; v_base; dq]).
+   * leg). The momentum part of the state is h = A(q) [omega; v_base; dq].
    */
-  void setObservation(double time, const Eigen::Vector3d& basePos, const Eigen::Vector3d& rpy, const Eigen::Matrix3d& rBody2World,
-                      const Eigen::Vector3d& baseVelWorld, const Eigen::Vector3d& omegaWorld, const std::array<int, 4>& contact,
-                      const Eigen::Vector3d (&qJoint)[NUM_LEGS], const Eigen::Vector3d (&dqJoint)[NUM_LEGS]);
+  void setObservation(double time, const Eigen::Vector3d& basePos, const Eigen::Vector3d& rpy, const Eigen::Vector3d& baseVelWorld,
+                      const Eigen::Vector3d& omegaWorld, const std::array<int, 4>& contact, const Eigen::Vector3d (&qJoint)[NUM_LEGS],
+                      const Eigen::Vector3d (&dqJoint)[NUM_LEGS]);
 
   /**
    * Control thread: takes the newest policy and evaluates it at time. Returns true if a usable solution exists
@@ -103,18 +92,16 @@ class MpcBridge {
   /** Base (body frame origin) references from the evaluated MPC solution, world frame. */
   struct BaseReference {
     Eigen::Vector3d pos, rpy, vel, omega;  // rpy: roll, pitch, yaw (yaw unwrapped as the state)
-    Eigen::Vector3d acc, domega;           // model dynamics at the optimal state and input (Centroidal: with the planned joint accelerations)
+    Eigen::Vector3d acc, domega;           // equations 3-5 at the optimal state and input, with the planned joint accelerations
     std::array<Eigen::Vector3d, 4> forces; // MPC contact forces, legs RF, LF, RH, LH
   };
   /**
-   * Control thread, after evaluate() returned Valid. footPos: foot points of the trajectory layer (sphere centers,
-   * world); the contact point is footPos - footRadius * terrainNormal (Srb only: the centroidal model has the feet in
-   * its state). Srb: fixed size math only (no allocation); Centroidal: rbdyn calls as in the WBC.
+   * Control thread, after evaluate() returned Valid. The contact points are the foot points of the state minus
+   * footRadius * terrainNormal. rbdyn calls as in the WBC.
    */
-  void computeBaseReference(const std::array<Eigen::Vector3d, 4>& footPos, const Eigen::Vector3d& terrainNormal,
-                            BaseReference& ref) const;
+  void computeBaseReference(const Eigen::Vector3d& terrainNormal, BaseReference& ref) const;
 
-  /** Foot points (sphere centers) and joints from the evaluated MPC solution, centroidal model only. */
+  /** Foot points (sphere centers) and joints from the evaluated MPC solution. */
   struct FootReference {
     std::array<Eigen::Vector3d, 4> pos, vel;  // world, legs RF, LF, RH, LH
     std::array<Eigen::Vector3d, 4> acc;       // slope of the planned foot velocity (see plannedJointAcc())
@@ -124,7 +111,7 @@ class MpcBridge {
   void computeFootReference(FootReference& ref);
 
   /**
-   * Centroidal model: joint accelerations of the plan. The joint velocities are inputs, linear between the nodes of
+   * Joint accelerations of the plan. The joint velocities are inputs, linear between the nodes of
    * the solution: slope from the policy at time and time + 2 ms. If a contact change lies in between (the inputs jump
    * there), the value of the previous control tick is kept.
    */
@@ -133,16 +120,15 @@ class MpcBridge {
   /** Terrain normal (world) from the slope estimate of the trajectory layer (roll, pitch of the plane in the yaw frame). */
   static Eigen::Vector3d terrainNormalFromSlope(double roll, double pitch, double yaw);
 
-  const ocs2::vector_t& getOptimalState() const { return xOpt_; }  // MPC state at time (layout of the selected model)
-  const ocs2::vector_t& getOptimalInput() const { return uOpt_; }  // contact forces, world, legs RF, LF, RH, LH
+  const ocs2::vector_t& getOptimalState() const { return xOpt_; }  // MPC state at time (CentroidalDefinitions.h)
+  const ocs2::vector_t& getOptimalInput() const { return uOpt_; }  // contact forces (world, legs RF, LF, RH, LH), joint velocities
   size_t getOptimalMode() const { return modeOpt_; }
   double getSolutionAge() const { return solutionAge_; }          // time - start time of the used solution [s]
   const ocs2::vector_t& getObservationState() const { return observation_.state; }
   size_t getObservationMode() const { return observation_.mode; }
   Stats getStats() const;
 
-  MpcModel getModel() const { return model_; }
-  const SrbMpcInterface& getInterface() const { return *interface_; }
+  const CentroidalMpcInterface& getInterface() const { return *interface_; }
 
  private:
   void mpcThreadLoop();
@@ -150,13 +136,11 @@ class MpcBridge {
                         ocs2::TargetTrajectories& targetTrajectories, ocs2::ModeSchedule& modeSchedule, FootholdPlan& footholdPlan);
   ocs2::TargetTrajectories makeInitialTargets() const;
 
-  const MpcModel model_;
-  std::unique_ptr<SrbMpcInterface> interface_;
-  const CentroidalMpcInterface* centroidal_ = nullptr;  // interface_ when model_ is Centroidal
+  std::unique_ptr<CentroidalMpcInterface> interface_;
 
-  // Centroidal model, control thread only (rbdyn caches its state): observation and references
+  // Control thread only (rbdyn caches its state): observation and references
   mutable RigidBodyModel<double> robotModel_;
-  // Centroidal model, nominal stance in the base frame (targets, read by the MPC thread)
+  // Nominal stance in the base frame (targets, read by the MPC thread)
   double nominalMass_ = 0.0;
   Eigen::Vector3d nominalComOffsetBody_ = Eigen::Vector3d::Zero();
   Eigen::Matrix3d nominalInertiaBody_ = Eigen::Matrix3d::Identity();
@@ -165,7 +149,7 @@ class MpcBridge {
 
   double previewHorizon_;
   double targetDt_ = 0.05;
-  double footRadius_ = 0.02;   // trajectory layer foot point = sphere center; contact point = center - r * normal
+  double footRadius_ = 0.02;   // foot point = sphere center; contact point = center - r * normal
 
   // snapshot exchange (control thread writes, MPC thread reads)
   std::mutex snapshotMutex_;
@@ -177,7 +161,7 @@ class MpcBridge {
   // control thread state
   ocs2::SystemObservation observation_;
   ocs2::vector_t xOpt_, uOpt_;
-  // Centroidal: policy one control period ahead, for the slopes of the planned joint and foot velocities
+  // Policy one control period ahead, for the slopes of the planned joint and foot velocities
   static constexpr double kLookahead = 0.002;
   ocs2::vector_t xNext_, uNext_;
   bool nextValid_ = false;   // same mode at time and time + kLookahead

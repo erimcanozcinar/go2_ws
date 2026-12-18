@@ -9,7 +9,7 @@
 
 #include "legged_mpc/CentroidalFlowMap.h"
 #include "legged_mpc/CentroidalModel.h"
-#include "legged_mpc/SrbModelParams.h"
+#include "legged_mpc/ModelParams.h"
 
 using namespace legged_mpc;
 
@@ -40,7 +40,7 @@ class CentroidalModelTest : public ::testing::Test {
     auto fn = [](const ocs2::ad_vector_t& x, ocs2::ad_vector_t& y) { y = evaluate<ocs2::ad_scalar_t>(*adModel, x); };
     ad.reset(new ocs2::CppAdInterface(fn, NX, "go2_centroidal_model_test", "/tmp/legged_mpc/test_centroidal"));
     ad->createModels(ocs2::CppAdInterface::ApproximationOrder::First, false);
-    nominal = computeSrbModelParams(GO2_URDF_FILE, 0.30);
+    nominal = computeModelParams(GO2_URDF_FILE, 0.30);
   }
   static void TearDownTestSuite() { ad.reset(); }
 
@@ -56,13 +56,13 @@ class CentroidalModelTest : public ::testing::Test {
   static RigidBodyModel<double>* model;
   static RigidBodyModel<ocs2::ad_scalar_t>* adModel;
   static std::unique_ptr<ocs2::CppAdInterface> ad;
-  static SrbModelParams nominal;
+  static ModelParams nominal;
   std::mt19937 rng{42};
 };
 RigidBodyModel<double>* CentroidalModelTest::model = nullptr;
 RigidBodyModel<ocs2::ad_scalar_t>* CentroidalModelTest::adModel = nullptr;
 std::unique_ptr<ocs2::CppAdInterface> CentroidalModelTest::ad;
-SrbModelParams CentroidalModelTest::nominal;
+ModelParams CentroidalModelTest::nominal;
 }  // namespace
 
 // Generated code = rbdyn in double
@@ -128,7 +128,7 @@ TEST_F(CentroidalModelTest, conventions) {
     EXPECT_LT((model->getCentroidalMomentumMatrix(genCoord) - c.A).cwiseAbs().maxCoeff(), 1e-10);
   }
 
-  // nominal joints, rotated base: CoM offset and inertia rotate with the base (values from SrbModelParams, identity orientation)
+  // nominal joints, rotated base: CoM offset and inertia rotate with the base (values from ModelParams, identity orientation)
   for (int k = 0; k < 20; k++) {
     Eigen::VectorXd x = randomConfig();
     x.tail<CENTROIDAL_NUM_JOINTS>() = nominal.nominalJointPos;

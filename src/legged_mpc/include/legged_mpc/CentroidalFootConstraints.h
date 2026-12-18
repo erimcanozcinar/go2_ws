@@ -5,7 +5,7 @@
 #include <ocs2_core/constraint/StateInputConstraint.h>
 #include <ocs2_core/cost/StateInputCost.h>
 
-#include "legged_mpc/SrbReferenceManager.h"
+#include "legged_mpc/MpcReferenceManager.h"
 
 namespace legged_mpc {
 
@@ -15,7 +15,7 @@ namespace legged_mpc {
 /** Stance leg: the foot does not move, s_dot = 0 (3 state-input equalities, active while the leg is in contact). */
 class CentroidalStanceFootConstraint final : public ocs2::StateInputConstraint {
  public:
-  CentroidalStanceFootConstraint(std::shared_ptr<const SrbReferenceManager> referenceManagerPtr, size_t leg);
+  CentroidalStanceFootConstraint(std::shared_ptr<const MpcReferenceManager> referenceManagerPtr, size_t leg);
   ~CentroidalStanceFootConstraint() override = default;
   CentroidalStanceFootConstraint* clone() const override { return new CentroidalStanceFootConstraint(*this); }
 
@@ -29,7 +29,7 @@ class CentroidalStanceFootConstraint final : public ocs2::StateInputConstraint {
 
  private:
   CentroidalStanceFootConstraint(const CentroidalStanceFootConstraint& rhs) = default;
-  std::shared_ptr<const SrbReferenceManager> referenceManagerPtr_;
+  std::shared_ptr<const MpcReferenceManager> referenceManagerPtr_;
   size_t leg_;
 };
 
@@ -41,7 +41,7 @@ class CentroidalStanceFootConstraint final : public ocs2::StateInputConstraint {
  */
 class CentroidalSwingHeightConstraint final : public ocs2::StateInputConstraint {
  public:
-  CentroidalSwingHeightConstraint(std::shared_ptr<const SrbReferenceManager> referenceManagerPtr, size_t leg, double positionGain);
+  CentroidalSwingHeightConstraint(std::shared_ptr<const MpcReferenceManager> referenceManagerPtr, size_t leg, double positionGain);
   ~CentroidalSwingHeightConstraint() override = default;
   CentroidalSwingHeightConstraint* clone() const override { return new CentroidalSwingHeightConstraint(*this); }
 
@@ -55,7 +55,7 @@ class CentroidalSwingHeightConstraint final : public ocs2::StateInputConstraint 
 
  private:
   CentroidalSwingHeightConstraint(const CentroidalSwingHeightConstraint& rhs) = default;
-  std::shared_ptr<const SrbReferenceManager> referenceManagerPtr_;
+  std::shared_ptr<const MpcReferenceManager> referenceManagerPtr_;
   size_t leg_;
   double positionGain_;  // k [1/s]
 };
@@ -71,7 +71,7 @@ class CentroidalSwingHeightConstraint final : public ocs2::StateInputConstraint 
  */
 class CentroidalSwingShapeCost final : public ocs2::StateInputCost {
  public:
-  CentroidalSwingShapeCost(std::shared_ptr<const SrbReferenceManager> referenceManagerPtr, size_t leg, double weight, double endWeightRatio);
+  CentroidalSwingShapeCost(std::shared_ptr<const MpcReferenceManager> referenceManagerPtr, size_t leg, double weight, double endWeightRatio);
   ~CentroidalSwingShapeCost() override = default;
   CentroidalSwingShapeCost* clone() const override { return new CentroidalSwingShapeCost(*this); }
 
@@ -88,7 +88,7 @@ class CentroidalSwingShapeCost final : public ocs2::StateInputCost {
 
  private:
   CentroidalSwingShapeCost(const CentroidalSwingShapeCost& rhs) = default;
-  std::shared_ptr<const SrbReferenceManager> referenceManagerPtr_;
+  std::shared_ptr<const MpcReferenceManager> referenceManagerPtr_;
   size_t leg_;
   double weight_, endWeightRatio_;
 };

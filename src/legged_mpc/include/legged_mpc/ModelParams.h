@@ -5,8 +5,8 @@
 
 namespace legged_mpc {
 
-// Constant single rigid body parameters, computed once from rbdyn at the nominal standing pose
-struct SrbModelParams {
+// Constant parameters of the robot, computed once from rbdyn at the nominal standing pose
+struct ModelParams {
   double mass = 0.0;                                    // total mass [kg]
   Eigen::Matrix3d inertiaBody = Eigen::Matrix3d::Zero(); // composite inertia about the CoM, body frame [kg m^2]
   Eigen::Vector3d comOffsetBody = Eigen::Vector3d::Zero(); // base frame origin -> CoM, body frame [m]
@@ -21,6 +21,6 @@ struct SrbModelParams {
  * centroidal momentum matrix of rbdyn:
  *   A_G(3:6,3:6) = m I,  A_G(3:6,0:3) = -m [r]x,  A_G(0:3,0:3) = I_G (about the CoM, world = body axes here)
  */
-SrbModelParams computeSrbModelParams(const std::string& urdfFile, double nominalBaseHeight);
+ModelParams computeModelParams(const std::string& urdfFile, double nominalBaseHeight);
 
 }  // namespace legged_mpc
