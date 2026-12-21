@@ -26,8 +26,6 @@ class Trajectory {
 
     Eigen::Vector3d Vcmd, VcmdPrev;
 
-    Eigen::Vector4d pfx, pfy, pfz;
-    Eigen::Vector2d slopeEstimation();
         
     public:
     GamePad* jStick;

@@ -103,6 +103,11 @@ class Estimator {
     std::array<Eigen::Vector3d, 4> pFoot2Body_alignedWorldFrame, vFoot2Body_alignedWorldFrame;
 
     void calcForwardKinematics(Robot<double>* _model, const RobotStates& _lowStates);
+
+    // Ground plane estimation: plane fitted to the last contact position of each foot (world frame)
+    bool groundFirst = true;
+    Eigen::Vector4d pfx, pfy, pfz;
+    void estimateGround(const std::array<int, 4>& contact_states);
 };
 
 #endif

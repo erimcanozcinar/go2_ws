@@ -44,6 +44,10 @@ struct EstimatorData {
     std::array<Eigen::Vector3d, 4> pFootBody; // Foot position wrt body
     std::array<Eigen::Vector3d, 4> vFootBody; // Foot velocity wrt body (vFootBody = vFoot)
 
+    // Ground plane fitted to the feet in contact, world frame: groundNormal.dot(p) = groundOffset
+    Eigen::Vector3d groundNormal; // Unit normal of the ground, pointing up
+    double groundOffset;          // Distance of the plane from the world origin along the normal
+
 };
 
 struct DesiredStates {

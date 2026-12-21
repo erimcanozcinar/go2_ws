@@ -11,10 +11,6 @@ Trajectory::Trajectory(Robot<double>* _robot, EstimatorData* _estData) : robot(_
     pHip[2] = robot->_RB.pHip2Body;
     pHip[3] = robot->_LB.pHip2Body;
 
-    pfx.setZero();
-    pfy.setZero();
-    pfz.setZero();
-
     init();
 }
 
@@ -88,7 +84,9 @@ void Trajectory::run(double _dT) {
         aFoot[i] = _est->rWorld2Body*(aFootWorld[i] - Acom_des);
     }
 
-    Eigen::Vector2d estRP = slopeEstimation();
+    // Body roll and pitch that keep the body parallel to the ground: body z axis = ground normal (ZYX Euler angles)
+    const Eigen::Vector3d n = RotateYaw(_est->rpy(2)).transpose()*_est->groundNormal;   // normal in the yaw aligned frame
+    const Eigen::Vector2d estRP(atan2(-n(1), sqrt(n(0)*n(0) + n(2)*n(2))), atan2(n(0), n(2)));
 
     _desiredStates.pos_des = Pcom_des;
     _desiredStates.rpy_des = Eigen::Vector3d(estRP(0), estRP(1), _est->rpy(2)+ dT*jStick->wBody(2));
@@ -110,24 +108,6 @@ void Trajectory::run(double _dT) {
     _desiredStates.aFoot_des = aFoot;
     
     _desiredStates.contactStates = contacts;
-}
-
-Eigen::Vector2d Trajectory::slopeEstimation() {
-    std::array<Eigen::Vector3d, 4> pf;       
-    Eigen::MatrixXd W(4,3);
-    Eigen::Vector3d a;
-    for(int i = 0; i < 4; i++) {
-        pf[i] = RotateYaw(_est->rpy(2)).transpose()*(_est->pos + _est->rBody2World*_est->pFootBody[i]);
-        if(contacts[i] == 1) {
-            pfx(i) = pf[i](0);
-            pfy(i) = pf[i](1);
-            pfz(i) = pf[i](2);
-        }
-    }
-    W << Eigen::Vector4d::Ones(), pfx, pfy;
-    a = (W.transpose()*W).inverse()*W.transpose()*pfz;
-    // std::cout << "Roll: " << atan2(a(2),1) << " Pitch: " << atan2(-a(1),1) << std::endl;
-    return Eigen::Vector2d(atan2(a(2),1), atan2(-a(1),1));
 }
 
 void Trajectory::getPreviewSnapshot(PreviewSnapshot& snapshot, double time) const {

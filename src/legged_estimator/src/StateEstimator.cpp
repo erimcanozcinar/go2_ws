@@ -163,6 +163,9 @@ Estimator::Estimator(Robot<double>* model, double dT) : dt(dT), _model(model) {
     result.vFoot.fill(Eigen::Vector3d::Zero());
     result.pFootBody.fill(Eigen::Vector3d::Zero());
     result.vFootBody.fill(Eigen::Vector3d::Zero());
+
+    result.groundNormal << 0, 0, 1;
+    result.groundOffset = 0.0;
 }
 
 Quat Estimator::orientationOffset(const Quat& q_imu) {
@@ -211,6 +214,30 @@ void Estimator::run(const RobotStates& _lowStates, const std::array<int, 4> &con
     result.vFoot = vFoot2Hip;
     result.pFootBody = pFoot2Body;
     result.vFootBody = vFoot2Body;
+
+    estimateGround(contact_states);
+}
+
+void Estimator::estimateGround(const std::array<int, 4>& contact_states) {
+    for(int i = 0; i < 4; i++) {
+        // feet in contact are updated; at the first call all feet are taken (the robot starts standing)
+        if(contact_states[i] == 1 || groundFirst) {
+            const Eigen::Vector3d p = result.pos + result.rBody2World*result.pFootBody[i];
+            pfx(i) = p(0);
+            pfy(i) = p(1);
+            pfz(i) = p(2);
+        }
+    }
+    groundFirst = false;
+
+    // least squares plane z = a(0) + a(1)*x + a(2)*y
+    Eigen::Matrix<double, 4, 3> W;
+    W << Eigen::Vector4d::Ones(), pfx, pfy;
+    const Eigen::Vector3d a = (W.transpose()*W).inverse()*W.transpose()*pfz;
+
+    const Eigen::Vector3d n(-a(1), -a(2), 1.0);
+    result.groundNormal = n/n.norm();
+    result.groundOffset = a(0)/n.norm();
 }
 
 void Estimator::calcForwardKinematics(Robot<double>* _model, const RobotStates& _lowStates) {
