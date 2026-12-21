@@ -4,28 +4,27 @@
 #include "eigen3/Eigen/Dense"
 #include "legged_common/GamePad.hpp"
 #include "legged_trajectory/GaitScheduler.hpp"
-#include "legged_trajectory/ComTrajectory.hpp"
+#include "legged_trajectory/FootEndPos.hpp"
 #include "legged_trajectory/FootSwingTrajectory.hpp"
 #include "legged_common/kinematics.hpp"
 #include "legged_common/DataTypes.hpp"
 #include "legged_trajectory/TrajectoryPreview.hpp"
 
-class Trajectory : public Robot<double> {
+class Trajectory {
     private:
     DesiredStates _desiredStates;
+    Robot<double>* robot;
     EstimatorData* _est;
-    double dT;   
+    double dT = 0.0;         // control period given to the last run() [s]
+    double gaitTime = 0.0;   // time given to the gait scheduler [s], advanced by dT every run()
 
-    ComTrajectory comTraj;
-    std::array<PolynomialSwingTrajectory, 4> footSwingTraj;
+    FootEndPos* footEndPos;
+    PolynomialSwingTrajectory* footSwingTraj;
 
     
     std::array<Eigen::Vector3d, 4> p0, pf;
-    GaitType prevGait;
 
-    Eigen::Vector3d Vcmd;
-    
-    double yShift[4] = {-0.08, 0.08, 0.16, -0.16};
+    Eigen::Vector3d Vcmd, VcmdPrev;
 
     Eigen::Vector4d pfx, pfy, pfz;
     Eigen::Vector2d slopeEstimation();
@@ -37,25 +36,22 @@ class Trajectory : public Robot<double> {
     Eigen::Vector3d Pcom, Vcom, Acom;
     Eigen::Vector3d Pcom_des, Vcom_des, Acom_des;
 
-    std::array<Eigen::Vector3d, 4> pFoot, pFootWorld, pHip, pFoot_initial, pRobotFrame, pYawCorrected;
+    std::array<Eigen::Vector3d, 4> pFoot, pFootWorld, pHip;
     std::array<Eigen::Vector3d, 4> vFoot, vFootWorld;
     std::array<Eigen::Vector3d, 4> aFoot, aFootWorld;
 
-    std::array<int, 4> conState;
+    std::array<int, 4> contacts;
+    std::array<double, 4> phases;
 
-    Trajectory(EstimatorData* _estData, double _dT = 0.001);
-    void trajGeneration();
+    Trajectory(Robot<double>* _robot, EstimatorData* _estData);
+    // Takes the initial foot positions and body position from the estimator. Call before the first run().
+    void init();
+    void run(double _dT);
     DesiredStates getDesiredStates() {return _desiredStates;}
 
-    // Read-only snapshot for the horizon preview (see TrajectoryPreview.hpp). Call after trajGeneration().
+    // Read-only snapshot for the horizon preview (see TrajectoryPreview.hpp). Call after run().
     // No heap allocation.
     void getPreviewSnapshot(PreviewSnapshot& snapshot, double time) const;
-
-    // Swing foot target of the heuristic step planner (used by trajGeneration() and by the preview).
-    // pRobotFrame: nominal foothold in body frame, modified in place by the lateral shift; pYawCorrected: output.
-    static Eigen::Vector3d swingFootTarget(Eigen::Vector3d& pRobotFrame, Eigen::Vector3d& pYawCorrected, double yShift,
-                                           double vBodyCmdX, double wzCmd, double stancePeriod,
-                                           const Eigen::Vector3d& basePos, double yaw, const Eigen::Vector3d& stride);
 };
 
 /* Declerations */

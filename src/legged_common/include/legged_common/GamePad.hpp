@@ -44,6 +44,7 @@ class GamePad {
             return instance;
         }
 
+        void init();
         void reset();
 };
 

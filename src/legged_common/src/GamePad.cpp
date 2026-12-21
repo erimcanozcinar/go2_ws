@@ -29,7 +29,6 @@ void GamePad::joyCallback(const sensor_msgs::Joy::ConstPtr& msg) {
         selectedGait -= msg->axes[6];
         if(selectedGait > 3) selectedGait = 1;
         else if(selectedGait < 1) selectedGait = 3;
-        std::cout << "Selected gait: " << selectedGait << std::endl;
     }
     
 
@@ -38,6 +37,12 @@ void GamePad::joyCallback(const sensor_msgs::Joy::ConstPtr& msg) {
 
     prev_button_state[9] = msg->buttons[9];
     prev_axes_state[6] = msg->axes[6];
+}
+
+void GamePad::init() {
+    walkEnable = false;
+    selectedGait = 1;
+    gait = 1;
 }
 
 void GamePad::reset() {

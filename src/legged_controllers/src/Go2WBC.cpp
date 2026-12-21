@@ -33,8 +33,9 @@ namespace legged
 
     go2Model = RigidBodyModel<double>("/home/erim/go2_ws/src/legged_examples/legged_unitree/legged_unitree_description/urdf/go2/go2.urdf", ReferenceFrame::GLOBAL);
     unitreeGo2 = new Robot<double>();
-    traj = new Trajectory(&estResult, 0.002);
     estimator = new Estimator(unitreeGo2, 0.002);
+    estResult = estimator->getResult();   // initial estimator state: the trajectory constructor reads it
+    traj = new Trajectory(unitreeGo2, &estResult);
     wbc = new WBC(unitreeGo2, &go2Model, &desStates, &estResult, &lowStates);
     n.param("use_mpc", useMpc, false);
     wbc->setUseMpc(useMpc);
@@ -150,6 +151,8 @@ namespace legged
     genCoord << estResult.orientation, estResult.pos, lowStates.qJoint[0], lowStates.qJoint[1], lowStates.qJoint[2], lowStates.qJoint[3];
     genVel << estResult.omegaWorld, estResult.vWorld, lowStates.dqJoint[0], lowStates.dqJoint[1], lowStates.dqJoint[2], lowStates.dqJoint[3];
     
+    traj->init();
+
     initial_time = ros::Time::now();
     params_last_published = ros::Time::now();
 
@@ -185,16 +188,15 @@ namespace legged
     /* #endregion */
 
     /* #region: STATE ESTIMATOR */
-    estimator->run(lowStates, traj->conState);
+    estimator->run(lowStates, traj->contacts);
     estResult = estimator->getResult();
     genCoord << estResult.orientation, estResult.pos, lowStates.qJoint[0], lowStates.qJoint[1], lowStates.qJoint[2], lowStates.qJoint[3];
     genVel << estResult.omegaWorld, estResult.vWorld, lowStates.dqJoint[0], lowStates.dqJoint[1], lowStates.dqJoint[2], lowStates.dqJoint[3];
     /* #endregion */ 
 
     /* #region: TRAJECTORY GENERATION WITH JOYSTICK */
-    traj->trajGeneration();
+    traj->run(0.002);
     desStates = traj->getDesiredStates();
-    // traj->trajGeneration(traj->Vcom_des, traj->pFoot, traj->Pcom_des, estResult.rWorld2Body);
     /* #endregion */
 
     /* #region: MPC bridge (use_mpc: base references and contact forces from the MPC) */

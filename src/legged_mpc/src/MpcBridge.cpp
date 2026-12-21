@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <iostream>
+#include <vector>
 
 #include <ocs2_robotic_tools/common/RotationTransforms.h>
 
@@ -16,6 +17,33 @@ Eigen::Matrix3d rotZyx(double yaw, double pitch, double roll) {
   return (Eigen::AngleAxisd(yaw, Eigen::Vector3d::UnitZ()) * Eigen::AngleAxisd(pitch, Eigen::Vector3d::UnitY()) *
           Eigen::AngleAxisd(roll, Eigen::Vector3d::UnitX()))
       .toRotationMatrix();
+}
+
+// Thrown by updateReferences() when the new mode schedule contradicts the one of the previous solve
+struct ModeScheduleChanged : std::exception {
+  const char* what() const noexcept override { return "mode schedule changed"; }
+};
+
+// true if the new schedule continues the old one over the horizon [t0, t1] of the previous solution: after dropping
+// the modes of the old schedule that are already over, both have the same mode sequence and event times.
+// This is the only case in which OCS2 may safely warm start from the previous solution.
+bool continuesPrevious(const ocs2::ModeSchedule& oldSchedule, const ocs2::ModeSchedule& newSchedule, double t0, double t1, double tol) {
+  const auto upperBoundIndex = [](const ocs2::scalar_array_t& times, double t) {
+    return static_cast<size_t>(std::upper_bound(times.begin(), times.end(), t) - times.begin());
+  };
+  const size_t oldLast = upperBoundIndex(oldSchedule.eventTimes, t1);
+  const size_t newFirst = upperBoundIndex(newSchedule.eventTimes, t0);
+  const size_t newLast = upperBoundIndex(newSchedule.eventTimes, t1);
+
+  size_t oldFirst = upperBoundIndex(oldSchedule.eventTimes, t0);
+  while (oldFirst <= oldLast && oldSchedule.modeSequence[oldFirst] != newSchedule.modeSequence[newFirst]) oldFirst++;
+  if (oldFirst > oldLast || oldLast - oldFirst != newLast - newFirst) return false;
+
+  for (size_t i = 0; i <= oldLast - oldFirst; i++) {
+    if (oldSchedule.modeSequence[oldFirst + i] != newSchedule.modeSequence[newFirst + i]) return false;
+    if (i < oldLast - oldFirst && std::abs(oldSchedule.eventTimes[oldFirst + i] - newSchedule.eventTimes[newFirst + i]) > tol) return false;
+  }
+  return true;
 }
 }  // namespace
 
@@ -171,6 +199,7 @@ void MpcBridge::mpcThreadLoop() {
     }
     if (resetRequested_.exchange(false)) {
       mrt_->resetMpcNode(makeInitialTargets());
+      lastModeScheduleValid_ = false;
       lastSolveFailed_ = false;
       lastSolvedObservationTime = -1.0;
     }
@@ -183,7 +212,15 @@ void MpcBridge::mpcThreadLoop() {
     const auto start = clock::now();
     bool ok = true;
     try {
-      mrt_->advanceMpc();
+      try {
+        mrt_->advanceMpc();
+      } catch (const ModeScheduleChanged&) {
+        // The plan changed (gait switch): solve from scratch. Warm starting from the previous solution would make
+        // OCS2 adapt it to the new mode sequence (trajectory spreading), which corrupts memory for some sequences.
+        std::cerr << "[MpcBridge] mode schedule changed, MPC solver reset\n";
+        mrt_->resetMpcNode(makeInitialTargets());
+        mrt_->advanceMpc();
+      }
     } catch (const std::exception& e) {
       ok = false;
       std::cerr << "[MpcBridge] MPC solve failed: " << e.what() << "\n";
@@ -243,6 +280,16 @@ void MpcBridge::updateReferences(ocs2::scalar_t initTime, ocs2::scalar_t finalTi
     for (size_t i = 0; i < NUM_LEGS; i++) flags[i] = preview_.contactSequence[k][i] == 1;
     modeSchedule.modeSequence[k] = contactFlagsToMode(flags);
   }
+
+  // The solver warm starts from the previous solution only if the new schedule continues the previous one
+  if (lastModeScheduleValid_ && !continuesPrevious(lastModeSchedule_, modeSchedule, lastInitTime_, lastFinalTime_, 0.25 * s.dT)) {
+    lastModeScheduleValid_ = false;
+    throw ModeScheduleChanged();   // handled in mpcThreadLoop(): solver reset, then this function runs again
+  }
+  lastModeSchedule_ = modeSchedule;
+  lastInitTime_ = initTime;
+  lastFinalTime_ = finalTime;
+  lastModeScheduleValid_ = true;
 
   // footholds: contact point = foot sphere center - radius * normal
   // terrain normal from the slope estimate of the trajectory layer (friction pyramid and contact point offset)

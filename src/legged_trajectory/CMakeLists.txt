@@ -137,7 +137,7 @@ include_directories(
 
 ## Declare a C++ library
 add_library(${PROJECT_NAME}
-  src/ComTrajectory.cpp
+  src/FootEndPos.cpp
   src/FootSwingTrajectory.cpp
   src/GaitScheduler.cpp
   src/Trajectory.cpp
@@ -153,12 +153,6 @@ target_link_libraries(${PROJECT_NAME} ${catkin_LIBRARIES})
 ## Declare a C++ executable
 ## With catkin_make all packages are built within a single CMake context
 ## The recommended prefix ensures that target names across packages don't collide
-add_executable(trajectoryTestNode src/trajectoryTestNode.cpp)
-add_dependencies(trajectoryTestNode ${${PROJECT_NAME}_EXPORTED_TARGETS} ${catkin_EXPORTED_TARGETS})
-target_link_libraries(trajectoryTestNode
-  ${PROJECT_NAME}
-  ${catkin_LIBRARIES}
-)
 
 ## Rename C++ executable without prefix
 ## The above recommended prefix causes long target names, the following renames the

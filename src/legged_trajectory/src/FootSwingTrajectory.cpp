@@ -1,6 +1,7 @@
 #include "legged_trajectory/FootSwingTrajectory.hpp"
 
-void PolynomialSwingTrajectory::footStepPlanner(double phaseSwg, Eigen::Vector3d p0, Eigen::Vector3d pf, double Fh) {    
+void PolynomialSwingTrajectory::footStepPlanner(int leg, double phaseSwg, Eigen::Vector3d p0, Eigen::Vector3d pf, double Fh) {
+    tSwing = gait->getSwingPeriod(leg);
     t = phaseSwg*tSwing;
 
     trajX = FuncPoly5th(t, 0, tSwing, p0(0), 0, 0, pf(0), 0, 0);
@@ -84,7 +85,8 @@ Eigen::Vector3d PolynomialSwingTrajectory::FuncPoly6th(double RealTime, double t
 }
 
 // Cycloid Swing Trajectory
-void CycloidSwingTrajectory::footStepPlanner(double phaseSwg, Eigen::Vector3d p0, Eigen::Vector3d pf, double Fh) {
+void CycloidSwingTrajectory::footStepPlanner(int leg, double phaseSwg, Eigen::Vector3d p0, Eigen::Vector3d pf, double Fh) {
+    tSwing = gait->getSwingPeriod(leg);
     double pX = cycloidXYPos(p0(0), pf(0), phaseSwg);
     double pY = cycloidXYPos(p0(1), pf(1), phaseSwg);
     double pZ = cycloidZPos(0, Fh, phaseSwg);
@@ -117,7 +119,8 @@ double CycloidSwingTrajectory::cycloidZVel(double h, double phase) {
 }
 
 // Bezier Swing Trajectory
-void BezierSwingTrajectory::footStepPlanner(double phaseSwg, Eigen::Vector3d p0, Eigen::Vector3d pf, double Fh) {
+void BezierSwingTrajectory::footStepPlanner(int leg, double phaseSwg, Eigen::Vector3d p0, Eigen::Vector3d pf, double Fh) {
+    tSwing = gait->getSwingPeriod(leg);
     double pX = cubicBezier(p0(0), pf(0), phaseSwg);
     double pY = cubicBezier(p0(1), pf(1), phaseSwg);
     double vX = cubicBezierFirstDerivative(p0(0), pf(0), phaseSwg, tSwing);

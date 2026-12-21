@@ -8,14 +8,14 @@
 #include "legged_trajectory/GaitScheduler.hpp"
 
 /**
- * Read-only snapshot of the trajectory layer, taken in the control loop right after trajGeneration().
- * Fixed size, no heap memory: it can be copied in the real-time loop. (The Gait copy contains std::string
- * gait names; all are shorter than the small string buffer, so copying them does not allocate.)
+ * Read-only snapshot of the trajectory layer, taken in the control loop right after Trajectory::run().
+ * Fixed size, no heap memory: it can be copied in the real-time loop.
  */
 struct PreviewSnapshot {
     double time = 0.0;                  // controller time of this tick [s]
     double dT = 0.002;                  // control period [s]
-    Gait gait{0.002, false};            // gait scheduler state after this tick's run()
+    Gait gait;                          // gait scheduler of this tick
+    double gaitTime = 0.0;              // time at which the gait scheduler will be evaluated at the next tick [s]
 
     // state estimate used by the trajectory layer
     Eigen::Vector3d pos = Eigen::Vector3d::Zero();         // base position, world
@@ -34,8 +34,6 @@ struct PreviewSnapshot {
     std::array<Eigen::Vector3d, 4> pFootMeasured;           // est.pos + R (pHip + est.pFoot), world
     std::array<Eigen::Vector3d, 4> p0;                      // swing start / stance anchor of the trajectory layer
     std::array<Eigen::Vector3d, 4> pf;                      // current swing target of the trajectory layer
-    std::array<Eigen::Vector3d, 4> footFrameBody;           // nominal foothold in body frame (per leg)
-    std::array<double, 4> yShift{{0.0, 0.0, 0.0, 0.0}};      // lateral shift gain (per leg)
 };
 
 /** One stance phase of one leg within the preview. Foot position convention: as the trajectory layer
@@ -62,7 +60,8 @@ struct TrajectoryPreview {
 
 /**
  * Builds the preview from a snapshot by stepping a copy of the gait scheduler forward with the control period
- * (exact contact timing, pending gait switches included; joystick requests after the snapshot are unknown) and
+ * (exact contact timing, gait change in progress or requested included; joystick requests after the snapshot
+ * are unknown) and
  * applying the trajectory layer's foothold formula at each predicted touchdown, with the base moving at the
  * commanded velocity and yaw rate. Allocates (vectors): call it outside the real-time loop.
  */

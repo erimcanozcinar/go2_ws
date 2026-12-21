@@ -117,6 +117,11 @@ class MpcBridge {
   PreviewSnapshot snapshotMpc_;  // MPC thread copy
   TrajectoryPreview preview_;    // MPC thread
 
+  // mode schedule given to the solver at the previous solve (MPC thread), see updateReferences()
+  ocs2::ModeSchedule lastModeSchedule_;
+  double lastInitTime_ = 0.0, lastFinalTime_ = 0.0;   // horizon of that solve
+  bool lastModeScheduleValid_ = false;
+
   // control thread state
   ocs2::SystemObservation observation_;
   ocs2::vector_t xOpt_, uOpt_;

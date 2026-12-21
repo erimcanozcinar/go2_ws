@@ -4,7 +4,7 @@
 #include <cmath>
 
 #include "legged_common/matTools.hpp"
-#include "legged_trajectory/ComTrajectory.hpp"
+#include "legged_trajectory/FootEndPos.hpp"
 #include "legged_trajectory/Trajectory.hpp"
 
 std::array<int, 4> TrajectoryPreview::contactAt(double t) const {
@@ -27,12 +27,20 @@ void buildTrajectoryPreview(const PreviewSnapshot& s, double horizon, Trajectory
     const double tEndHorizon = s.time + horizon;
 
     Gait gait = s.gait;   // private copy: the real scheduler is not touched
+    gait.setPrintEnabled(false);
+    Robot<double> robot;
+    EstimatorData est;    // predicted estimator state: only the fields read by FootEndPos::calcStride() are filled
+    est.pos = s.pos;
+    est.rpy = Eigen::Vector3d(0.0, 0.0, s.yaw);
+    est.vWorld = Eigen::Vector3d::Zero();
+    est.omegaWorld = Eigen::Vector3d(0.0, 0.0, s.wzCmd);
+    FootEndPos footEndPos(&robot, &gait, &est);   // same foot end position calculation as Trajectory::run(), on the copied gait
+    double gaitTime = s.gaitTime;   // advanced exactly as in Trajectory::run(), so the contact timing is identical
     const long nSteps = std::lround(horizon / s.dT);
 
     // Base prediction: moves with the commanded velocity and yaw rate (as the trajectory layer assumes)
     Eigen::Vector3d pos = s.pos;
     double yaw = s.yaw;
-    const double zCom = s.pos(2);
 
     std::array<int, 4> prev = s.contact;
     std::array<double, 4> lastStanceZ;
@@ -49,27 +57,28 @@ void buildTrajectoryPreview(const PreviewSnapshot& s, double horizon, Trajectory
     }
 
     for (long k = 1; k <= nSteps; k++) {
-        gait.run();
+        gait.run(gaitTime, s.dT);
+        gaitTime += s.dT;
         const double t = s.time + k * s.dT;
 
         // predicted estimator state at tick k
         const Eigen::Matrix3d R = RotateYaw(yaw - s.yaw) * s.rBody2World;
-        Eigen::Vector3d vCmd = R * s.vBodyCmd;    // same construction as trajGeneration(): Vcmd = R vBody, Vcmd(2) = wz
+        Eigen::Vector3d vCmd = R * s.vBodyCmd;    // same construction as Trajectory::run(): Vcmd = R vBody, Vcmd(2) = wz
         vCmd(2) = s.wzCmd;
         pos.head<2>() += vCmd.head<2>() * s.dT;
         yaw += s.wzCmd * s.dT;
+        est.pos = pos;
+        est.rpy(2) = yaw;
+        est.vWorld.head<2>() = vCmd.head<2>();
 
-        std::array<int, 4> cur;
+        const std::array<int, 4> cur = gait.getContactStates();
+        const std::array<double, 4> phase = gait.getPhase();
         bool changed = false;
         for (int i = 0; i < 4; i++) {
-            cur[i] = gait.getContactState(i);
             if (cur[i] == 0) {
                 // the trajectory layer re-plans the target every swing tick; the last one is where the foot lands
-                const Eigen::Vector3d stride = ComTrajectory::strideFormula(vCmd, vCmd.head<2>(), gait.getTimeSwingRemaining(i),
-                                                                            gait.getStancePeriod(i), zCom);
-                Eigen::Vector3d pRobotFrame = s.footFrameBody[i], pYawCorrected;
-                target[i] = Trajectory::swingFootTarget(pRobotFrame, pYawCorrected, s.yShift[i], s.vBodyCmd(0), s.wzCmd,
-                                                        gait.getStancePeriod(i), pos, yaw, stride);
+                footEndPos.calcStride(i, vCmd, phase[i]);
+                target[i] = pos + footEndPos.getStrideLength();
                 target[i](2) = lastStanceZ[i];
             }
             if (cur[i] == 0 && prev[i] == 1) {           // lift-off

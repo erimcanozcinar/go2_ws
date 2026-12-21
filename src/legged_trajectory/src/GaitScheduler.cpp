@@ -1,117 +1,53 @@
 #include "legged_trajectory/GaitScheduler.hpp"
-#include <iostream>
 
-Gait::Gait(double dt_, bool verbose) : dt(dt_) {
-    if (verbose) std::cout << "Sampling rate of Gait Scheduler: " << 1/dt << " Hz" << std::endl;
-    //            type       name         period stance  offsets RF   LF   RB   LB
-    gaits[STAND]     = {STAND,     "Stand",     0.50, 1.00, {0.0, 0.0, 0.0, 0.0}};
-    gaits[TROT_WALK] = {TROT_WALK, "Trot Walk", 0.56, 0.60, {0.0, 0.5, 0.5, 0.0}};
-    gaits[TROT]      = {TROT,      "Trot",      0.56, 0.50, {0.0, 0.5, 0.5, 0.0}};
-    gaits[TROT_RUN]  = {TROT_RUN,  "Trot Run",  0.40, 0.35, {0.0, 0.5, 0.5, 0.0}};
-    for (auto& L : legs) evalLeg(L, gaits[STAND], 0.0);
-}
+void Gait::calcGait(const GaitParams& gait, double time, int leg, double& normalT, int& contact, double& phase) const {
+    const double period = gait.period;
+    const double stRatio = gait.stRatio;
+    const std::array<double, 4>& offset = gait.offset;
 
-void Gait::switchGait(int newGait) {
-    if (newGait >= STAND && newGait <= TROT_RUN) requested = newGait;
-}
-
-bool Gait::anyFinishing() const {
-    for (const auto& L : legs) if (L.finishing) return true;
-    return false;
-}
-
-// Fill a leg's state for gait g at leg phase p
-void Gait::evalLeg(LegPhase& L, const GaitParams& g, double p) const {
-    const double sw = g.switchingPhase;
-    L.phase = p;
-    L.stancePeriod = g.period * sw;
-    L.swingPeriod  = g.period * (1.0 - sw);
-    if (p < sw) {
-        L.contact = 1;
-        L.phaseStance = p / sw;
-        L.timeStanceRemaining = g.period * (sw - p);
-        L.phaseSwing = 0.0;
-        L.timeSwingRemaining = 0.0;
+    normalT = std::fmod(time + period - period*offset[leg], period) / period;
+    if (normalT < stRatio) {
+        contact = 1;
+        phase = normalT / stRatio;
     } else {
-        L.contact = 0;
-        L.phaseStance = 0.0;
-        L.timeStanceRemaining = 0.0;
-        L.phaseSwing = (p - sw) / (1.0 - sw);
-        L.timeSwingRemaining = g.period * (1.0 - p);
+        contact = 0;
+        phase = (normalT - stRatio) / (1.0 - stRatio);
     }
 }
 
-void Gait::run() {
-    const GaitParams& old = gaits[current];
-    changed = false;
-
-    // 1) advance the shared clock (frozen in STAND)
-    prevPhase = phase;
-    if (old.type != STAND) {
-        phase += dt / old.period;
-        if (phase >= 1.0) phase -= 1.0;                     // wrap at exactly 1.0
-    }
-    // A pair touches down when the clock crosses 0.5 or wraps: detect the crossing, not equality
-    const bool pairTouchDown = (old.type != STAND) &&
-                               ((prevPhase < 0.5 && phase >= 0.5) || phase < prevPhase);
-    canGaitChange = (old.type == STAND) || pairTouchDown;
-
-    // Per-leg state of the OLD gait at the new clock value (needed to decide the hand-over)
-    std::array<LegPhase, 4> oldState = legs;
-    for (int i = 0; i < 4; i++) {
-        oldState[i].contactPrev = legs[i].contact;
-        if (!legs[i].finishing) evalLeg(oldState[i], old, std::fmod(phase + old.offset[i], 1.0));
-    }
-
-    // 2) apply a pending request at a safe instant
-    std::array<bool, 4> assigned = {false, false, false, false};
-    if (requested != current && canGaitChange && !anyFinishing()) {
-        const GaitParams& next = gaits[requested];
-        if (old.type == STAND) phase = 0.0;                 // all feet down: start with pair RF/LB touching down
-        for (int i = 0; i < 4; i++) {
-            LegPhase probe = legs[i];
-            evalLeg(probe, next, std::fmod(phase + next.offset[i], 1.0));
-            const bool oldSwing = (oldState[i].contact == 0);
-            if (oldSwing && probe.contact == 1) {
-                // would be put on the ground mid-air: finish the old swing first
-                legs[i].finishing = true;
-                legs[i].finishGait = old;
-                legs[i].phase = oldState[i].phase;
-            } else if (probe.contact == 0) {
-                // swing in the new gait, possibly already part-way through: plan it over the remaining
-                // swing time; if the foot was already swinging, restart from its current desired position
-                legs[i].swingStart = probe.phaseSwing;
-                legs[i].reanchor = oldSwing;
-                assigned[i] = true;
-            }
+void Gait::run(double time, double dt) {
+    // Start a gait change, if one is requested and the previous change has finished
+    const bool anySwitching = switching[0] || switching[1] || switching[2] || switching[3];
+    if (gaitTypeReq != gaitType && !anySwitching) {
+        // From STAND the new cycle starts now. Otherwise the position in the cycle is kept (the periods may differ)
+        double startTimeNew = time;
+        if (gaitType != STAND) {
+            const double period = gaits[gaitType].period;
+            const double normalT0 = std::fmod(time - startTime, period) / period;
+            startTimeNew = time - normalT0*gaits[gaitTypeReq].period;
         }
-        current = requested;
-        changed = true;
+        gaitTypePrev = gaitType;
+        startTimePrev = startTime;
+        gaitType = gaitTypeReq;
+        startTime = startTimeNew;
+        switching.fill(true);
+        if (printEnabled) std::cout << "Gait: " << gaits[gaitType].name << std::endl;
     }
 
-    // 3) evaluate every leg in the (possibly new) gait
-    const GaitParams& g = gaits[current];
-    for (int i = 0; i < 4; i++) {
-        LegPhase& L = legs[i];
-        if (!assigned[i]) L.reanchor = false;
-        L.contactPrev = oldState[i].contactPrev;
+    for (int leg = 0; leg < 4; leg++) {
+        calcGait(gaits[gaitType], time - startTime, leg, normalT[leg], contact[leg], phase[leg]);
 
-        if (L.finishing) {
-            const GaitParams& f = L.finishGait;
-            double p = L.phase + (changed ? 0.0 : dt / f.period);
-            if (p >= 1.0) {                                 // old swing done -> join the current gait
-                L.finishing = false;
-                evalLeg(L, g, std::fmod(phase + g.offset[i], 1.0));
-                if (L.contact == 0) { L.swingStart = L.phaseSwing; L.reanchor = true; assigned[i] = true; }
+        if (switching[leg]) {
+            double normalTPrev, phasePrev;
+            int contactPrev;
+            calcGait(gaits[gaitTypePrev], time - startTimePrev, leg, normalTPrev, contactPrev, phasePrev);
+            if (contact[leg] == 1 && contactPrev == 1) {
+                switching[leg] = false;     // in stance in both gaits: follow the new gait from now on
             } else {
-                evalLeg(L, f, p);
+                normalT[leg] = normalTPrev;
+                contact[leg] = contactPrev;
+                phase[leg] = phasePrev;
             }
-        } else {
-            evalLeg(L, g, std::fmod(phase + g.offset[i], 1.0));
         }
-
-        if (L.contact == 0 && L.contactPrev == 1 && !assigned[i]) L.swingStart = 0.0;   // normal lift-off
-        L.touchDown = (L.contact == 1 && L.contactPrev == 0);
-        L.liftOff   = (L.contact == 0 && L.contactPrev == 1);
     }
 }

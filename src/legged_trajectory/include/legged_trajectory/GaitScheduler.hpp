@@ -3,7 +3,7 @@
 
 #include <array>
 #include <cmath>
-#include <string>
+#include <iostream>
 
 enum GaitType {
     STAND,
@@ -12,74 +12,64 @@ enum GaitType {
     TROT_RUN
 };
 
-// One gait = period, stance fraction and per-leg phase offsets (legs: RF, LF, RB, LB)
+// Parameters of one gait. Legs: RF, LF, RB, LB
 struct GaitParams {
-    GaitType type;
-    std::string name;
+    const char* name;
     double period;                  // [s]
-    double switchingPhase;          // stance fraction of the cycle (1.0 = always in contact)
+    double stRatio;                 // stance fraction of the cycle (1.0 = always in contact)
     std::array<double, 4> offset;   // per-leg phase offset
 };
 
-// Per-leg state derived from the shared gait clock
-struct LegPhase {
-    double phase = 0.0;             // leg phase in [0,1)
-    int contact = 1, contactPrev = 1;
-    double phaseStance = 0.0, timeStanceRemaining = 0.0;
-    double phaseSwing = 0.0, timeSwingRemaining = 0.0;
-    double stancePeriod = 0.0, swingPeriod = 0.0;
-    bool touchDown = false, liftOff = false;
-
-    // Gait switch support
-    bool finishing = false;         // finishing a swing of the previous gait before joining the new one
-    GaitParams finishGait{};        //   ... with these timings
-    double swingStart = 0.0;        // phaseSwing at which the current swing started (0 for a normal swing)
-    bool reanchor = false;          // true in the tick a switch put this leg into a (re)started swing
-};
-
+// Time based gait scheduler
 class Gait {
 public:
-    Gait(double dt_ = 0.001, bool verbose = true);   // verbose=false: no console output (e.g. preview copies)
+    Gait() = default;
 
-    // Call every control tick, also in STAND. Order: switchGait(request) then run().
-    void switchGait(int newGait);   // only stores the request; run() applies it at a safe instant
-    void run();
+    // Requests a gait. run() starts the change at its next call, or after the change in progress has finished
+    void setGaitType(int type) { if (type >= STAND && type <= TROT_RUN) gaitTypeReq = static_cast<GaitType>(type); }
 
-    GaitType getGaitType() const { return gaits[current].type; }
-    std::string getGaitName() const { return gaits[current].name; }
-    double getGaitPeriod() const { return gaits[current].period; }
-    double getSwitchingPhase() const { return gaits[current].switchingPhase; }
-    double getSwingPeriod() const { return gaits[current].period * (1.0 - gaits[current].switchingPhase); }
-    double getStancePeriod() const { return gaits[current].period * gaits[current].switchingPhase; }
-    bool gaitChanged() const { return changed; }
+    // Evaluates the gait at the given time [s]. dt: control period [s]
+    // Gait change: each leg keeps following the previous gait until it is in stance in both gaits, then it
+    // follows the new one. So a swing is always finished and a new swing always starts from its beginning.
+    void run(double time, double dt);
+    // false: the gait name is not printed on a gait change (used by the copy stepped in the horizon preview)
+    void setPrintEnabled(bool enabled) { printEnabled = enabled; }
 
-    // Per leg
-    double getPhase(int leg) const { return legs[leg].phase; }
-    int getContactState(int leg) const { return legs[leg].contact; }
-    int getContactStatePrev(int leg) const { return legs[leg].contactPrev; }
-    double getPhaseSwing(int leg) const { return legs[leg].phaseSwing; }
-    double getTimeSwingRemaining(int leg) const { return legs[leg].timeSwingRemaining; }
-    double getPhaseStance(int leg) const { return legs[leg].phaseStance; }
-    double getTimeStanceRemaining(int leg) const { return legs[leg].timeStanceRemaining; }
-    double getSwingPeriod(int leg) const { return legs[leg].swingPeriod; }
-    double getStancePeriod(int leg) const { return legs[leg].stancePeriod; }
-    double getSwingStart(int leg) const { return legs[leg].swingStart; }
-    bool getSwingReanchor(int leg) const { return legs[leg].reanchor; }
-    bool getTouchDown(int leg) const { return legs[leg].touchDown; }
-    bool getLiftOff(int leg) const { return legs[leg].liftOff; }
-
-    bool canGaitChange = false;     // true in ticks where a pair touches down (a switch may happen)
+    GaitType getGaitType() const { return gaitType; }
+    const char* getGaitName() const { return gaits[gaitType].name; }
+    std::array<int, 4> getContactStates() const { return contact; }
+    std::array<double, 4> getPhase() const { return phase; }    // stance legs: stance phase, swing legs: swing phase, [0,1)
+    double getGaitPeriod() const { return gaits[gaitType].period; }
+    double getStancePeriod() const { return gaits[gaitType].period * gaits[gaitType].stRatio; }
+    double getSwingPeriod() const { return gaits[gaitType].period * (1.0 - gaits[gaitType].stRatio); }
+    // Per leg: of the gait this leg currently follows (the previous gait while the leg is still switching)
+    double getStancePeriod(int leg) const { return legGait(leg).period * legGait(leg).stRatio; }
+    double getSwingPeriod(int leg) const { return legGait(leg).period * (1.0 - legGait(leg).stRatio); }
 
 private:
-    double dt;
-    double phase = 0.0, prevPhase = 0.0;    // shared gait clock in [0,1)
-    std::array<GaitParams, 4> gaits;        // indexed by GaitType
-    int current = STAND, requested = STAND;
-    bool changed = false;
-    std::array<LegPhase, 4> legs;
+    // Indexed by GaitType
+    std::array<GaitParams, 4> gaits = {{
+        // name        period  stRatio  offset RF   LF   RB   LB
+        {"Stand",      0.50,   1.00,    {0.0, 0.0, 0.0, 0.0}},   // STAND
+        {"Trot Walk",  0.56,   0.60,    {0.0, 0.5, 0.5, 0.0}},   // TROT_WALK
+        {"Trot",       0.56,   0.50,    {0.0, 0.5, 0.5, 0.0}},   // TROT
+        {"Trot Run",   0.40,   0.35,    {0.0, 0.5, 0.5, 0.0}},   // TROT_RUN
+    }};
+    GaitType gaitType = STAND;          // current gait
+    GaitType gaitTypePrev = STAND;      // gait before the last change
+    GaitType gaitTypeReq = STAND;       // requested gait
+    double startTime = 0.0;             // time at which the cycle of the current gait starts [s]
+    double startTimePrev = 0.0;         // same for the previous gait
+    bool printEnabled = true;
+    std::array<bool, 4> switching = {false, false, false, false};   // true: leg still follows the previous gait
 
-    void evalLeg(LegPhase& L, const GaitParams& g, double legPhase) const;
-    bool anyFinishing() const;
+    std::array<double, 4> normalT = {0.0, 0.0, 0.0, 0.0};   // normalized time in the gait cycle, [0,1)
+    std::array<int, 4> contact = {1, 1, 1, 1};              // 1: stance, 0: swing
+    std::array<double, 4> phase = {0.0, 0.0, 0.0, 0.0};
+
+    const GaitParams& legGait(int leg) const { return gaits[switching[leg] ? gaitTypePrev : gaitType]; }
+    // One leg of one gait at the given time (measured from the start of the gait's cycle)
+    void calcGait(const GaitParams& gait, double time, int leg, double& normalT, int& contact, double& phase) const;
 };
 
 #endif
