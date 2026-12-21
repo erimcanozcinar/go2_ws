@@ -22,6 +22,8 @@ struct PreviewSnapshot {
     Eigen::Vector3d vWorld = Eigen::Vector3d::Zero();      // base velocity, world
     Eigen::Matrix3d rBody2World = Eigen::Matrix3d::Identity();
     double yaw = 0.0;                                       // unwrapped yaw
+    Eigen::Vector3d groundNormal = Eigen::Vector3d::UnitZ(); // estimated ground plane: groundNormal.dot(p) = groundOffset
+    double groundOffset = 0.0;
     Eigen::Vector3d posDes = Eigen::Vector3d::Zero();      // desired base position of this tick (desStates.pos_des)
     Eigen::Vector3d rpyDes = Eigen::Vector3d::Zero();      // desired roll, pitch, yaw of this tick (desStates.rpy_des)
 

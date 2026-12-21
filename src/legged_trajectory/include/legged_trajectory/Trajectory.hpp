@@ -16,6 +16,7 @@ class Trajectory {
     Robot<double>* robot;
     EstimatorData* _est;
     double dT = 0.0;         // control period given to the last run() [s]
+    double footRadius = 0.02;   // foot sphere radius [m]
     double gaitTime = 0.0;   // time given to the gait scheduler [s], advanced by dT every run()
 
     FootEndPos* footEndPos;

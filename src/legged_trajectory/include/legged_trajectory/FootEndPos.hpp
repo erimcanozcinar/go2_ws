@@ -16,6 +16,8 @@ class FootEndPos {
         void calcStride(int leg, Eigen::Vector3d cmdVel, double phase);
         double getFootHeight() const { return Fh; }
         Eigen::Vector3d getStrideLength() const { return Str; }
+        // Height of the estimated ground plane at the world point (x, y)
+        double getGroundHeight(double x, double y) const;
     private:
         Robot<double>* robot;
         Gait* gait;

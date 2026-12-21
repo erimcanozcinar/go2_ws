@@ -11,8 +11,11 @@ class BasePosVelEstimator {
     public:
     BasePosVelEstimator(double dT = 0.001);
     // Tek adım: predict (IMU) -> update (bacak kinematiği), legged_control ile aynı sıra
+    // groundNormal, groundOffset: estimated ground plane of the foot sphere centers (groundNormal.dot(p) = groundOffset);
+    // the foot height pseudo-measurement puts the feet in contact on this plane
     void update(const Eigen::Vector3d& imu_acc, const RotMat& imu_rWorld, const std::array<int, 4>& contact_states,
-                const std::array<Eigen::Vector3d, 4>& foot_pos, const std::array<Eigen::Vector3d, 4>& foot_vel);
+                const std::array<Eigen::Vector3d, 4>& foot_pos, const std::array<Eigen::Vector3d, 4>& foot_vel,
+                const Eigen::Vector3d& groundNormal, double groundOffset);
     Eigen::Vector3d getBasePosition() const { return x.segment<3>(0); };
     Eigen::Vector3d getBaseVelocity() const { return x.segment<3>(3); };
 

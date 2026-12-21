@@ -21,7 +21,7 @@ void FootEndPos::calcStride(int leg, Eigen::Vector3d cmdVel, double phase) {
     const Eigen::Vector2d vel = est->vWorld.head(2);
     const double yaw = est->rpy(2);
     const double dYaw = est->omegaWorld(2);
-    const double height = est->pos(2);
+    const double height = est->pos(2) - getGroundHeight(est->pos(0), est->pos(1));   // body height above the ground
 
     Str(0) = vel(0)*(1.0 - phase)*swingTime + vel(0)*stanceTime/2 + 0.005*(vel(0) - cmdVel(0)) + (0.5*height/9.81)*(vel(1)*cmdVel(2));
     Str(1) = vel(1)*(1.0 - phase)*swingTime + vel(1)*stanceTime/2 + 0.005*(vel(1) - cmdVel(1)) + (0.5*height/9.81)*(-vel(0)*cmdVel(2));
@@ -31,4 +31,9 @@ void FootEndPos::calcStride(int leg, Eigen::Vector3d cmdVel, double phase) {
 
     Str(0) += feetRadius[leg]*cos(yaw + feetInitAngle[leg] + nextYaw);
     Str(1) += feetRadius[leg]*sin(yaw + feetInitAngle[leg] + nextYaw);
+}
+
+double FootEndPos::getGroundHeight(double x, double y) const {
+    const Eigen::Vector3d& n = est->groundNormal;
+    return (est->groundOffset - n(0)*x - n(1)*y)/n(2);
 }

@@ -83,9 +83,6 @@ class MpcBridge {
   void computeBaseReference(const std::array<Eigen::Vector3d, 4>& footPos, const Eigen::Vector3d& terrainNormal,
                             BaseReference& ref) const;
 
-  /** Terrain normal (world) from the slope estimate of the trajectory layer (roll, pitch of the plane in the yaw frame). */
-  static Eigen::Vector3d terrainNormalFromSlope(double roll, double pitch, double yaw);
-
   const ocs2::vector_t& getOptimalState() const { return xOpt_; }  // SRB state at time (CoM, ZYX, v_com, omega)
   const ocs2::vector_t& getOptimalInput() const { return uOpt_; }  // contact forces, world, legs RF, LF, RH, LH
   size_t getOptimalMode() const { return modeOpt_; }

@@ -58,7 +58,13 @@ void Trajectory::run(double _dT) {
     VcmdPrev = Vcmd;
 
     if(gait->getGaitType() != STAND) Pcom_des = _est->pos;
-    Pcom_des(2) = jStick->zCom;
+    // body height above the ground under the body (the estimated plane goes through the foot sphere centers)
+    Pcom_des(2) = footEndPos->getGroundHeight(_est->pos(0), _est->pos(1)) - footRadius + jStick->zCom;
+
+    // Ground frame: z axis = estimated ground normal. The swing trajectory is planned in this frame and rotated
+    // back to the world, so the foot is lifted along the ground normal.
+    const Eigen::Vector3d& nGround = _est->groundNormal;
+    const Eigen::Matrix3d rGround2World = Eigen::Quaterniond::FromTwoVectors(Eigen::Vector3d::UnitZ(), nGround).toRotationMatrix();
 
     for(int i = 0; i<4; i++) {
         if(contacts[i] == 1){
@@ -72,11 +78,18 @@ void Trajectory::run(double _dT) {
         } else {
             footEndPos->calcStride(i, Vcmd, phases[i]);
             pf[i] = _est->pos + footEndPos->getStrideLength();
-            pf[i](2) = p0[i](2);
-            footSwingTraj->footStepPlanner(i, phases[i], p0[i], pf[i], footEndPos->getFootHeight());
-            pFootWorld[i] = footSwingTraj->getFootPos();
-            vFootWorld[i] = footSwingTraj->getFootVel();
-            aFootWorld[i] = footSwingTraj->getFootAcc();
+            // target on the estimated ground plane
+            pf[i](2) = footEndPos->getGroundHeight(pf[i](0), pf[i](1));
+
+            const Eigen::Vector3d p0Ground = rGround2World.transpose()*p0[i];
+            const Eigen::Vector3d pfGround = rGround2World.transpose()*pf[i];
+            // highest point of the swing: foot height above the ground plane (pfGround lies on it), along the ground normal;
+            // measured from the swing start point if that is higher than the plane
+            const double zTop = std::max(p0Ground(2), pfGround(2)) + footEndPos->getFootHeight();
+            footSwingTraj->footStepPlanner(i, phases[i], p0Ground, pfGround, zTop);
+            pFootWorld[i] = rGround2World*footSwingTraj->getFootPos();
+            vFootWorld[i] = rGround2World*footSwingTraj->getFootVel();
+            aFootWorld[i] = rGround2World*footSwingTraj->getFootAcc();
         }        
 
         pFoot[i] = _est->rWorld2Body*(pFootWorld[i] - _est->pos) - pHip[i];
@@ -119,6 +132,8 @@ void Trajectory::getPreviewSnapshot(PreviewSnapshot& snapshot, double time) cons
     snapshot.vWorld = _est->vWorld;
     snapshot.rBody2World = _est->rBody2World;
     snapshot.yaw = _est->rpy(2);
+    snapshot.groundNormal = _est->groundNormal;
+    snapshot.groundOffset = _est->groundOffset;
     snapshot.posDes = _desiredStates.pos_des;
     snapshot.rpyDes = _desiredStates.rpy_des;
     snapshot.vBodyCmd = jStick->vBody;

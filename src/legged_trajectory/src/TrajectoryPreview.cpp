@@ -29,11 +29,13 @@ void buildTrajectoryPreview(const PreviewSnapshot& s, double horizon, Trajectory
     Gait gait = s.gait;   // private copy: the real scheduler is not touched
     gait.setPrintEnabled(false);
     Robot<double> robot;
-    EstimatorData est;    // predicted estimator state: only the fields read by FootEndPos::calcStride() are filled
+    EstimatorData est;    // predicted estimator state: only the fields read by FootEndPos are filled
     est.pos = s.pos;
     est.rpy = Eigen::Vector3d(0.0, 0.0, s.yaw);
     est.vWorld = Eigen::Vector3d::Zero();
     est.omegaWorld = Eigen::Vector3d(0.0, 0.0, s.wzCmd);
+    est.groundNormal = s.groundNormal;
+    est.groundOffset = s.groundOffset;
     FootEndPos footEndPos(&robot, &gait, &est);   // same foot end position calculation as Trajectory::run(), on the copied gait
     double gaitTime = s.gaitTime;   // advanced exactly as in Trajectory::run(), so the contact timing is identical
     const long nSteps = std::lround(horizon / s.dT);
@@ -43,15 +45,11 @@ void buildTrajectoryPreview(const PreviewSnapshot& s, double horizon, Trajectory
     double yaw = s.yaw;
 
     std::array<int, 4> prev = s.contact;
-    std::array<double, 4> lastStanceZ;
     std::array<Eigen::Vector3d, 4> target;   // latest swing target of each leg (value at its last swing tick)
     out.contactSequence.push_back(prev);
     for (int i = 0; i < 4; i++) {
         if (prev[i] == 1) {
             out.stances[i].push_back({s.time, tEndHorizon, s.pFootMeasured[i], true});
-            lastStanceZ[i] = s.pFootMeasured[i](2);
-        } else {
-            lastStanceZ[i] = s.p0[i](2);
         }
         target[i] = s.pf[i];
     }
@@ -66,6 +64,7 @@ void buildTrajectoryPreview(const PreviewSnapshot& s, double horizon, Trajectory
         Eigen::Vector3d vCmd = R * s.vBodyCmd;    // same construction as Trajectory::run(): Vcmd = R vBody, Vcmd(2) = wz
         vCmd(2) = s.wzCmd;
         pos.head<2>() += vCmd.head<2>() * s.dT;
+        pos(2) -= (s.groundNormal(0)*vCmd(0) + s.groundNormal(1)*vCmd(1))/s.groundNormal(2) * s.dT;   // stays at the same height above the ground
         yaw += s.wzCmd * s.dT;
         est.pos = pos;
         est.rpy(2) = yaw;
@@ -79,13 +78,13 @@ void buildTrajectoryPreview(const PreviewSnapshot& s, double horizon, Trajectory
                 // the trajectory layer re-plans the target every swing tick; the last one is where the foot lands
                 footEndPos.calcStride(i, vCmd, phase[i]);
                 target[i] = pos + footEndPos.getStrideLength();
-                target[i](2) = lastStanceZ[i];
+                // on the estimated ground plane (as Trajectory::run())
+                target[i](2) = footEndPos.getGroundHeight(target[i](0), target[i](1));
             }
             if (cur[i] == 0 && prev[i] == 1) {           // lift-off
                 if (!out.stances[i].empty()) out.stances[i].back().tEnd = t;
             } else if (cur[i] == 1 && prev[i] == 0) {    // touchdown
                 out.stances[i].push_back({t, tEndHorizon, target[i], false});
-                lastStanceZ[i] = target[i](2);
             }
             changed |= (cur[i] != prev[i]);
         }

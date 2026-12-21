@@ -141,12 +141,6 @@ const char* MpcBridge::statusName(Status status) {
   return "?";
 }
 
-Eigen::Vector3d MpcBridge::terrainNormalFromSlope(double roll, double pitch, double yaw) {
-  // plane z = a0 + a1 x + a2 y in the yaw frame with roll = atan(a2), pitch = atan(-a1)  =>  n ~ (-a1, -a2, 1)
-  const Eigen::Vector3d nYaw = Eigen::Vector3d(std::tan(pitch), -std::tan(roll), 1.0).normalized();
-  return Eigen::AngleAxisd(yaw, Eigen::Vector3d::UnitZ()) * nYaw;
-}
-
 void MpcBridge::computeBaseReference(const std::array<Eigen::Vector3d, 4>& footPos, const Eigen::Vector3d& terrainNormal,
                                      BaseReference& ref) const {
   const SrbModelParams& mp = interface_->getModelParams();
@@ -293,7 +287,7 @@ void MpcBridge::updateReferences(ocs2::scalar_t initTime, ocs2::scalar_t finalTi
 
   // footholds: contact point = foot sphere center - radius * normal
   // terrain normal from the slope estimate of the trajectory layer (friction pyramid and contact point offset)
-  footholds.terrainNormal = terrainNormalFromSlope(s.rpyDes(0), s.rpyDes(1), s.yaw);
+  footholds.terrainNormal = s.groundNormal;   // estimated ground normal of the snapshot
   for (size_t i = 0; i < NUM_LEGS; i++) {
     footholds.legs[i].clear();
     for (const auto& st : preview_.stances[i]) {
@@ -314,6 +308,7 @@ void MpcBridge::updateReferences(ocs2::scalar_t initTime, ocs2::scalar_t finalTi
   targets.timeTrajectory.resize(n);
   targets.stateTrajectory.resize(n);
   targets.inputTrajectory.resize(n);
+  const Eigen::Vector3d& nTerrain = footholds.terrainNormal;
   Eigen::Vector3d basePos = s.posDes;
   double yaw = s.yaw;
   for (size_t k = 0; k < n; k++) {
@@ -321,7 +316,9 @@ void MpcBridge::updateReferences(ocs2::scalar_t initTime, ocs2::scalar_t finalTi
     const Eigen::Matrix3d R = rotZyx(yaw, pitch, roll);
     const Eigen::Vector3d r = R * comOffset;
     const Eigen::Vector3d omega(0.0, 0.0, wz);
-    const Eigen::Vector3d vWorld = Eigen::AngleAxisd(yaw, Eigen::Vector3d::UnitZ()) * vBody;
+    // commanded velocity, tangent to the terrain plane: on a slope the base climbs with the ground
+    Eigen::Vector3d vWorld = Eigen::AngleAxisd(yaw, Eigen::Vector3d::UnitZ()) * vBody;
+    vWorld(2) = -(nTerrain(0) * vWorld(0) + nTerrain(1) * vWorld(1)) / nTerrain(2);
 
     ocs2::vector_t x(STATE_DIM);
     x.segment<3>(IDX_POS) = basePos + r;
@@ -335,7 +332,9 @@ void MpcBridge::updateReferences(ocs2::scalar_t initTime, ocs2::scalar_t finalTi
     targets.inputTrajectory[k] = nominalInput(modeSchedule.modeAtTime(t), mp.mass, mp.gravity);
 
     // advance with the midpoint yaw (exact for constant command up to O(dt^3))
-    basePos += Eigen::AngleAxisd(yaw + 0.5 * wz * targetDt_, Eigen::Vector3d::UnitZ()) * vBody * targetDt_;
+    Eigen::Vector3d step = Eigen::AngleAxisd(yaw + 0.5 * wz * targetDt_, Eigen::Vector3d::UnitZ()) * vBody * targetDt_;
+    step(2) = -(nTerrain(0) * step(0) + nTerrain(1) * step(1)) / nTerrain(2);   // stay at the same height above the terrain
+    basePos += step;
     yaw += wz * targetDt_;
   }
 }

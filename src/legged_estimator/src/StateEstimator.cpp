@@ -70,7 +70,8 @@ void BasePosVelEstimator::update(const Eigen::Vector3d& imu_acc,
                                  const Eigen::Matrix3d& imu_rWorld,
                                  const std::array<int, 4>& contact_states,
                                  const std::array<Eigen::Vector3d, 4>& foot_pos,
-                                 const std::array<Eigen::Vector3d, 4>& foot_vel) {
+                                 const std::array<Eigen::Vector3d, 4>& foot_vel,
+                                 const Eigen::Vector3d& groundNormal, double groundOffset) {
     // İkili temas ölçeklemesi (legged_control): temasta x1, havada x highScale (100)
     for (int i = 0; i < 4; ++i) {
         contact_prob(i) = (contact_states[i] > 0) ? 1.0 : 0.0;
@@ -92,7 +93,10 @@ void BasePosVelEstimator::update(const Eigen::Vector3d& imu_acc,
         y_hat.segment<3>(i * 3) << -foot_pos[i] - (x.segment<3>(0) - x.segment<3>(6 + i * 3));
         y_hat(i * 3 + 2) += footRadius;  // kinematik küre merkezini verir, temas noktası footRadius kadar aşağıda
         y_hat.segment<3>(12 + i * 3) << -foot_vel[i] - x.segment<3>(3);  // temas sadece R'yi ölçekler, ölçümü değil
-        y_hat(24 + i) = -x(8 + 3 * i);   // ayak yüksekliği sözde ölçümü (z = 0)
+        // ayak yüksekliği sözde ölçümü: temas noktası tahmin edilen zemin düzleminin üzerinde (düz zeminde sabit bir
+        // yükseklik). Düzlem küre merkezlerine uydurulduğu için temas noktası footRadius kadar aşağıda.
+        const double groundHeight = (groundOffset - groundNormal(0) * x(6 + 3 * i) - groundNormal(1) * x(7 + 3 * i)) / groundNormal(2) - footRadius;
+        y_hat(24 + i) = groundHeight - x(8 + 3 * i);
     }
 
     // Innovation covariance
@@ -165,7 +169,7 @@ Estimator::Estimator(Robot<double>* model, double dT) : dt(dT), _model(model) {
     result.vFootBody.fill(Eigen::Vector3d::Zero());
 
     result.groundNormal << 0, 0, 1;
-    result.groundOffset = 0.0;
+    result.groundOffset = 0.02;   // plane of the foot sphere centers: foot radius above the ground
 }
 
 Quat Estimator::orientationOffset(const Quat& q_imu) {
@@ -187,7 +191,8 @@ void Estimator::run(const RobotStates& _lowStates, const std::array<int, 4> &con
                                _lowStates.imu.rotationMatrix.transpose(),
                                contact_states,
                                pFoot2Body_alignedWorldFrame,
-                               vFoot2Body_alignedWorldFrame);
+                               vFoot2Body_alignedWorldFrame,
+                               result.groundNormal, result.groundOffset);
 
     result.orientation = baseOrientationEstimator.getOrientation();
     result.rpy = baseOrientationEstimator.getRPY();

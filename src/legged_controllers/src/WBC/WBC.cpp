@@ -88,6 +88,8 @@ void WBC::setDesiredContactForces(const std::array<Eigen::Vector3d, 4>& forces) 
 void WBC::run(const Eigen::VectorXd& genCoord, const Eigen::VectorXd& genVel) {
     setReferenceStates();
     _contacts->update(desStates->contactStates);
+    // friction cone around the estimated ground normal (world z on flat ground)
+    static_cast<FrictionConeTask*>(_frictionConeTask)->setTerrainNormal(estData->groundNormal);
 
     hqp->clearLevels();
     for(Task* task : _tasks) {

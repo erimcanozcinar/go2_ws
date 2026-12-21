@@ -209,7 +209,7 @@ namespace legged
       const legged_mpc::MpcBridge::Status mpcStatus = mpcBridge->evaluate(tMpc, mpcMaxSolutionAge);
 
       if (mpcStatus == legged_mpc::MpcBridge::Status::Valid) {
-        const Eigen::Vector3d n = legged_mpc::MpcBridge::terrainNormalFromSlope(mpcSnapshot.rpyDes(0), mpcSnapshot.rpyDes(1), mpcSnapshot.yaw);
+        const Eigen::Vector3d& n = mpcSnapshot.groundNormal;   // estimated ground normal (same one the MPC uses)
         mpcBridge->computeBaseReference(desStates.pFootWorld_des, n, mpcRef);
         desStates.pos_des = mpcRef.pos;
         desStates.rpy_des = mpcRef.rpy;
