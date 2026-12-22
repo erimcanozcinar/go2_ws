@@ -10,7 +10,8 @@ enum GaitType {
     TROT_WALK,
     TROT,
     TROT_RUN,
-    PRONK
+    PRONK,
+    BOUND
 };
 
 // Parameters of one gait. Legs: RF, LF, RB, LB
@@ -27,7 +28,7 @@ public:
     Gait() = default;
 
     // Requests a gait. run() starts the change at its next call, or after the change in progress has finished
-    void setGaitType(int type) { if (type >= STAND && type <= PRONK) gaitTypeReq = static_cast<GaitType>(type); }
+    void setGaitType(int type) { if (type >= STAND && type <= BOUND) gaitTypeReq = static_cast<GaitType>(type); }
 
     // Evaluates the gait at the given time [s]. dt: control period [s]
     // Gait change: each leg keeps following the previous gait until it is in stance in both gaits, then it
@@ -49,13 +50,14 @@ public:
 
 private:
     // Indexed by GaitType
-    std::array<GaitParams, 5> gaits = {{
+    std::array<GaitParams, 6> gaits = {{
         // name        period  stRatio  offset(RF, LF, RB, LB)
         {"Stand",      0.50,   1.00,    {0.00, 0.00, 0.00, 0.00}},   // STAND
         {"Trot Walk",  0.56,   0.60,    {0.00, 0.50, 0.50, 0.00}},   // TROT_WALK
         {"Trot",       0.56,   0.50,    {0.00, 0.50, 0.50, 0.00}},   // TROT
         {"Trot Run",   0.40,   0.35,    {0.00, 0.50, 0.50, 0.00}},   // TROT_RUN
         {"Pronk",      0.40,   0.70,    {0.00, 0.00, 0.00, 0.00}},   // PRONK
+        {"Bound",      0.40,   0.40,    {0.00, 0.00, 0.50, 0.50}},   // BOUND
     }};
     GaitType gaitType = STAND;          // current gait
     GaitType gaitTypePrev = STAND;      // gait before the last change
