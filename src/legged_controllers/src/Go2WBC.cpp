@@ -159,6 +159,8 @@ namespace legged
     const legged_mpc::MpcBridge::Stats st = mpcBridge->getStats();
     ROS_INFO("Go2WBC | MPC solves %zu (failed %zu, longer than the MPC period %zu), solve time [ms]: mean %.2f, median %.2f, p99 %.2f, max %.2f",
              st.solveCount, st.failCount, st.overPeriodCount, st.meanSolveMs, st.percentileMs(0.5), st.percentileMs(0.99), st.maxSolveMs);
+    ROS_INFO("Go2WBC | MPC footholds: %zu touchdowns, distance to the FootEndPos target [mm]: mean %.1f, max %.1f (mean forward %.1f, left %.1f)",
+             st.touchdownCount, st.footholdDevMean*1e3, st.footholdDevMax*1e3, st.footholdDevForward*1e3, st.footholdDevLeft*1e3);
   }
 
   void Go2WBC::update(const ros::Time &time, const ros::Duration &period)

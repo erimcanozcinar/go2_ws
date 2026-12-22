@@ -32,6 +32,41 @@ double FootholdPlan::getSwingPhase(size_t leg, double t) const {
   return std::min(std::max((t - it->tStart) / (it->tEnd - it->tStart), 0.0), 1.0);
 }
 
+bool FootholdPlan::getSwingPoint(size_t leg, double t, Eigen::Vector3d& point, Eigen::Vector3d& pointRate) const {
+  const auto& segments = swings[leg];
+  if (segments.empty()) return false;
+  auto it = std::upper_bound(segments.begin(), segments.end(), t, [](double time, const SwingHeightSegment& s) { return time < s.tStart; });
+  if (it != segments.begin()) --it;
+  if (!it->hasPlaneReference) return false;
+
+  const double duration = it->tEnd - it->tStart;
+  const double s = std::min(std::max((t - it->tStart) / duration, 0.0), 1.0);
+  const double sigma = s * s * s * (10.0 - 15.0 * s + 6.0 * s * s);
+  const double sigmaDot = 30.0 * s * s * (1.0 - s) * (1.0 - s) / duration;
+  point = it->start + sigma * (it->target - it->start);
+  pointRate = sigmaDot * (it->target - it->start);
+  return true;
+}
+
+const FootholdSegment* FootholdPlan::getFoothold(size_t leg, double t) const {
+  // the contact changes half a control period before the tick of the touchdown (see buildModeSchedule())
+  constexpr double kTol = 0.002;
+  const auto& segments = footholds[leg];
+  auto it = std::upper_bound(segments.begin(), segments.end(), t + kTol, [](double time, const FootholdSegment& s) { return time < s.tStart; });
+  if (it == segments.begin()) return nullptr;
+  --it;
+  return t <= it->tEnd ? &(*it) : nullptr;
+}
+
+void buildFootholds(const TrajectoryPreview& preview, FootholdPlan& plan) {
+  for (size_t i = 0; i < NUM_LEGS; i++) {
+    plan.footholds[i].clear();
+    for (const StancePreview& st : preview.stances[i]) {
+      if (!st.measured) plan.footholds[i].push_back({st.tStart, st.tEnd, st.pos});
+    }
+  }
+}
+
 void buildSwingHeights(const PreviewSnapshot& snapshot, const TrajectoryPreview& preview, double clearance, FootholdPlan& plan) {
   const Eigen::Vector3d n = plan.terrainNormal.normalized();
   // the estimated ground plane goes through the foot points of the feet in contact: n.p = groundOffset on it
@@ -45,7 +80,7 @@ void buildSwingHeights(const PreviewSnapshot& snapshot, const TrajectoryPreview&
         liftOff = n.dot(snapshot.contact[i] == 1 ? snapshot.pFootMeasured[i] : snapshot.p0[i]);
       }
       // as Trajectory::run(): the top is the clearance above the ground plane, or above the swing start if that is higher
-      plan.swings[i].push_back({sw.tStart, sw.tEnd, liftOff, std::max(liftOff, ground) + clearance, ground});
+      plan.swings[i].push_back({sw.tStart, sw.tEnd, liftOff, std::max(liftOff, ground) + clearance, ground, true, sw.start, sw.target});
     }
   }
 }

@@ -61,6 +61,10 @@ MpcBridge::~MpcBridge() {
 void MpcBridge::activate(double time) {
   activationTime_ = time;
   waitFirst_ = true;
+  prevContact_ = {{1, 1, 1, 1}};
+  footholdDevSum_ = footholdDevMax_ = 0.0;
+  footholdDevBody_.setZero();
+  footholdDevCount_ = 0;
   haveRef_ = false;
   lastWarnTime_ = -1e9;
   jointAcc_.setZero();
@@ -73,6 +77,18 @@ void MpcBridge::deactivate() { active_ = false; }
 
 void MpcBridge::setSnapshot(const PreviewSnapshot& snapshot) {
   terrainNormal_ = snapshot.groundNormal;  // estimated ground normal, for update() of this tick
+  // statistics: distance in the ground plane between where a foot landed and the last swing target of FootEndPos
+  for (size_t i = 0; i < NUM_LEGS; i++) {
+    if (snapshot.contact[i] == 1 && prevContact_[i] == 0) {
+      Eigen::Vector3d d = snapshot.pFootMeasured[i] - snapshot.pf[i];
+      d -= terrainNormal_ * terrainNormal_.dot(d);
+      footholdDevBody_ += Eigen::AngleAxisd(-snapshot.yaw, Eigen::Vector3d::UnitZ()) * d;
+      footholdDevSum_ += d.norm();
+      footholdDevMax_ = std::max(footholdDevMax_, d.norm());
+      footholdDevCount_++;
+    }
+  }
+  prevContact_ = snapshot.contact;
   std::unique_lock<std::mutex> lock(snapshotMutex_, std::defer_lock);
   if (waitFirst_) {
     lock.lock();  // first tick after activate(): update() waits for a solution of exactly this snapshot
@@ -227,8 +243,17 @@ void MpcBridge::computeFootReference(FootReference& ref) {
 }
 
 MpcBridge::Stats MpcBridge::getStats() const {
-  std::lock_guard<std::mutex> lock(statsMutex_);
-  return stats_;
+  Stats stats;
+  {
+    std::lock_guard<std::mutex> lock(statsMutex_);
+    stats = stats_;
+  }
+  stats.touchdownCount = footholdDevCount_;
+  stats.footholdDevMean = footholdDevCount_ > 0 ? footholdDevSum_ / footholdDevCount_ : 0.0;
+  stats.footholdDevMax = footholdDevMax_;
+  if (footholdDevCount_ > 0) stats.footholdDevForward = footholdDevBody_(0) / footholdDevCount_;
+  if (footholdDevCount_ > 0) stats.footholdDevLeft = footholdDevBody_(1) / footholdDevCount_;
+  return stats;
 }
 
 void MpcBridge::mpcThreadLoop() {
@@ -313,6 +338,7 @@ void MpcBridge::updateReferences(ocs2::scalar_t initTime, ocs2::scalar_t finalTi
   // estimated ground normal of the snapshot (friction pyramid, contact point offset and swing heights)
   footholds.terrainNormal = s.groundNormal;
   buildSwingHeights(s, preview_, interface_->swingClearance(), footholds);
+  buildFootholds(preview_, footholds);
 
   // targets: from the desired base pose of this tick, moving with the joystick command (zero in STAND)
   const bool stand = s.gait.getGaitType() == STAND;

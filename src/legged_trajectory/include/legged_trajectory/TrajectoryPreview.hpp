@@ -54,6 +54,8 @@ struct StancePreview {
 struct SwingPreview {
     double tStart;
     double tEnd;
+    Eigen::Vector3d start;    // swing start point of the trajectory layer (foot point, world)
+    Eigen::Vector3d target;   // foot end position of FootEndPos at the last tick of the swing (where the foot lands)
 };
 
 /** Contact schedule and footholds over [t0, t0 + horizon]. */

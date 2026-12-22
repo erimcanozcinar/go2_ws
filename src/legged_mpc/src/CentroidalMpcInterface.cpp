@@ -142,6 +142,21 @@ CentroidalMpcInterface::CentroidalMpcInterface(const std::string& taskFile, cons
     problemPtr_->equalityConstraintPtr->add("swingHeight_" + leg,
                                             std::make_unique<CentroidalSwingHeightConstraint>(referenceManagerPtr_, i, swingHeightGain));
   }
+  // Swing foot motion in the terrain plane as the trajectory layer plans it (optional): foothold from FootEndPos
+  bool swingPlaneEnabled = false;
+  double swingPlaneGain = 10.0;
+  try {  // a task file without the section leaves the motion in the plane (and so the foothold) to the MPC
+    ocs2::loadData::loadCppDataType(taskFile, "swingPlane.enabled", swingPlaneEnabled);
+    ocs2::loadData::loadCppDataType(taskFile, "swingPlane.positionGain", swingPlaneGain);
+  } catch (const std::exception&) {
+    swingPlaneEnabled = false;
+  }
+  if (swingPlaneEnabled) {
+    for (size_t i = 0; i < NUM_LEGS; i++) {
+      problemPtr_->equalityConstraintPtr->add("swingPlane_" + std::to_string(i),
+                                              std::make_unique<CentroidalSwingPlaneConstraint>(referenceManagerPtr_, i, swingPlaneGain));
+    }
+  }
   addJointLimits(taskFile);
 
   // Swing shape (optional): horizontal foot motion as the trajectory layer's swing polynomial, foothold left free
@@ -159,13 +174,45 @@ CentroidalMpcInterface::CentroidalMpcInterface(const std::string& taskFile, cons
     }
   }
 
+  // Swing tracking (optional): the swing foot is pulled to the trajectory layer's swing in the terrain plane by a weak
+  // cost, the MPC may leave it (the cost version of the swing plane constraint)
+  double swingTrackPos = 0.0, swingTrackVel = 0.0;
+  try {  // a task file without the section keeps the cost off
+    ocs2::loadData::loadCppDataType(taskFile, "swingTracking.positionWeight", swingTrackPos);
+    ocs2::loadData::loadCppDataType(taskFile, "swingTracking.velocityWeight", swingTrackVel);
+  } catch (const std::exception&) {
+    swingTrackPos = swingTrackVel = 0.0;
+  }
+  if (swingTrackPos > 0.0 || swingTrackVel > 0.0) {
+    for (size_t i = 0; i < NUM_LEGS; i++) {
+      problemPtr_->costPtr->add("swingTracking_" + std::to_string(i), std::make_unique<CentroidalSwingTrackingCost>(
+                                                                            referenceManagerPtr_, i, swingTrackPos, swingTrackVel));
+    }
+  }
+
+  // Foothold tracking (optional): footholds near the ones of the trajectory layer's FootEndPos, the MPC may leave them
+  double footholdWeight = 0.0;
+  try {  // a task file without the section keeps the cost off
+    ocs2::loadData::loadCppDataType(taskFile, "footholdTracking.weight", footholdWeight);
+  } catch (const std::exception&) {
+    footholdWeight = 0.0;
+  }
+  if (footholdWeight > 0.0) {
+    for (size_t i = 0; i < NUM_LEGS; i++) {
+      problemPtr_->costPtr->add("foothold_" + std::to_string(i),
+                                std::make_unique<CentroidalFootholdCost>(referenceManagerPtr_, i, footholdWeight));
+    }
+  }
+
   initializerPtr_ = std::make_unique<NominalInitializer>(referenceManagerPtr_, modelParams_.mass, modelParams_.gravity, CENTROIDAL_INPUT_DIM);
 
   if (verbose) {
     std::cerr << "[CentroidalMpcInterface] Q diag " << Q.transpose() << "\n  Qf diag " << Qf.transpose() << "\n  R diag " << R.transpose()
               << "\n  I_G / m (nominal) " << inertiaOverMass.transpose() << "\n  nominal joints (RF) "
               << nominalJointPos_.head<3>().transpose() << ", swing height gain " << swingHeightGain << ", swing shape weight "
-              << swingShapeWeight << " (end ratio " << swingShapeEndRatio << ")" << "\n  joint limits (RF) q min "
+              << swingShapeWeight << " (end ratio " << swingShapeEndRatio << "), foothold weight " << footholdWeight << ", swing plane constraint "
+              << (swingPlaneEnabled ? "on" : "off") << ", swing tracking weights " << swingTrackPos << " / " << swingTrackVel
+              << "\n  joint limits (RF) q min "
               << jointLimits_.qMin.head<3>().transpose() << ", q max " << jointLimits_.qMax.head<3>().transpose() << ", dq max "
               << jointLimits_.dqMax.head<3>().transpose() << "\n";
   }

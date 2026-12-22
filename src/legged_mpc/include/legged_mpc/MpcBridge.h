@@ -50,6 +50,12 @@ class MpcBridge {
     size_t solveCount = 0;
     size_t failCount = 0;
     size_t overPeriodCount = 0;   // solves that took longer than the MPC period (1 / mpcDesiredFrequency)
+    // distance in the ground plane between where a foot landed and the last swing target of the trajectory layer's
+    // FootEndPos (the "offset" the MPC chose), over all touchdowns [m]
+    size_t touchdownCount = 0;
+    double footholdDevMean = 0.0;
+    double footholdDevMax = 0.0;
+    double footholdDevForward = 0.0, footholdDevLeft = 0.0;   // mean of the signed difference in the yaw frame (landed - target)
     // histogram of the solve times, bins of kBinMs; the last bin also holds everything above
     static constexpr double kBinMs = 0.25;
     std::array<uint32_t, 240> histogram{};
@@ -200,6 +206,12 @@ class MpcBridge {
   FootReference heldFeet_;
   std::array<Eigen::Vector3d, 4> contactForces_{{Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero()}};
   double lastWarnTime_ = -1e9;                  // throttles the "holding" warning to 1 Hz
+
+  // foothold statistics (control thread, see Stats)
+  std::array<int, 4> prevContact_{{1, 1, 1, 1}};
+  double footholdDevSum_ = 0.0, footholdDevMax_ = 0.0;
+  size_t footholdDevCount_ = 0;
+  Eigen::Vector3d footholdDevBody_ = Eigen::Vector3d::Zero();
 
   // thread control
   std::atomic<bool> running_{true};

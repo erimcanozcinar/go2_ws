@@ -65,13 +65,40 @@ swingHeight
   positionGain             10.0        ; k in n.s_dot = z_ref_dot + k (z_ref - n.s) [1/s]
 }
 
+; Swing foot motion in the terrain plane as a weak cost (as the foot position and velocity terms of Grandia et al.
+; 2022): the foot is pulled to the swing of the trajectory layer, from the swing start to the foot end position of
+; FootEndPos with the 5th order swing polynomial, but the MPC may leave it if that pays off elsewhere:
+;   1/2 positionWeight |foot - reference|^2 + 1/2 velocityWeight |foot velocity - reference velocity|^2  (in the plane)
+; Both 0 or no section: off.
+swingTracking
+{
+  positionWeight           30.0        ; [1/m^2]
+  velocityWeight           15.0        ; [1/(m/s)^2]
+}
+
+; The same swing reference as 2 equality constraints per swing leg: the foot must follow it exactly and the MPC only
+; finds the joint angles and velocities for it. false or no section: off. Use either this or swingTracking.
+swingPlane
+{
+  enabled                  false
+  positionGain             10.0        ; k in t.s_dot = t.p_ref_dot + k t.(p_ref - s) [1/s]
+}
+
 ; Shape of the swing foot motion in the terrain plane: cost 1/2 w(s) |horizontal foot velocity|^2 with
 ; w(s) = weight / (velocity profile of the trajectory layer's swing polynomial). The foot then moves on a straight
 ; line with that velocity profile, at rest at lift-off and touchdown; the foothold stays free. 0 or no section: off.
 swingShape
 {
-  weight                   2.0         ; w in the middle of the swing [1/(m/s)^2]
+  weight                   0.0         ; w in the middle of the swing [1/(m/s)^2]
   endWeightRatio           20.0        ; w at lift-off and touchdown / w in the middle
+}
+
+; Foothold near the one of the trajectory layer (FootEndPos): cost 1/2 weight |foot - FootEndPos foothold|^2 (in the
+; terrain plane) over every stance phase that starts within the horizon. The MPC may leave that foothold if it pays off
+; elsewhere (the difference is its offset). 0 or no section: off, the foothold is left to the other costs.
+footholdTracking
+{
+  weight                   0.0            ; [1/m^2]
 }
 
 ; Soft limits on joint angles and velocities (relaxed barrier). The limits themselves come from the URDF.
