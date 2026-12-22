@@ -30,30 +30,24 @@ namespace legged
   bool Go2WBC::init(hardware_interface::RobotHW *robot_hw, ros::NodeHandle &n)
   {
     ROS_INFO("TabletController | Init");
+    const std::string taskFile = ros::package::getPath("legged_mpc") + "/config/go2/task.info";
+    const std::string urdfFile = ros::package::getPath("legged_unitree_description") + "/urdf/go2/go2.urdf";
 
-    go2Model = RigidBodyModel<double>("/home/erim/go2_ws/src/legged_examples/legged_unitree/legged_unitree_description/urdf/go2/go2.urdf", ReferenceFrame::GLOBAL);
+    go2Model = RigidBodyModel<double>(urdfFile, ReferenceFrame::GLOBAL);
     unitreeGo2 = new Robot<double>();
     estimator = new Estimator(unitreeGo2, 0.002);
     estResult = estimator->getResult();   // initial estimator state: the trajectory constructor reads it
     traj = new Trajectory(unitreeGo2, &estResult);
     wbc = new WBC(unitreeGo2, &go2Model, &desStates, &estResult, &lowStates);
-    n.param("use_mpc", useMpc, false);
-    wbc->setUseMpc(useMpc);
-    ROS_INFO("Go2WBC | use_mpc: %s", useMpc ? "true" : "false");
 
-    n.param("mpc_max_solution_age", mpcMaxSolutionAge, 0.1);
-    if (useMpc) {
-      std::string taskFile;
-      n.param<std::string>("mpc_task_file", taskFile, ros::package::getPath("legged_mpc") + "/config/go2/task.info");
-      const std::string urdfFile = "/home/erim/go2_ws/src/legged_examples/legged_unitree/legged_unitree_description/urdf/go2/go2.urdf";
-      try {
-        mpcBridge.reset(new legged_mpc::MpcBridge(taskFile, urdfFile, true));
-      } catch (const std::exception& e) {
-        ROS_ERROR("Go2WBC | MPC bridge could not be created: %s", e.what());
-        return false;
-      }
-      ROS_INFO("Go2WBC | MPC bridge created, task file %s", taskFile.c_str());
+    
+    try {
+      mpcBridge.reset(new legged_mpc::MpcBridge(taskFile, urdfFile, true));
+    } catch (const std::exception& e) {
+      ROS_ERROR("Go2WBC | MPC bridge could not be created: %s", e.what());
+      return false;
     }
+    ROS_INFO("Go2WBC | MPC bridge created, task file %s", taskFile.c_str());
     
     lowStates.imu.acc.setZero();
     lowStates.imu.gyro.setZero();
@@ -156,12 +150,12 @@ namespace legged
     initial_time = ros::Time::now();
     params_last_published = ros::Time::now();
 
-    if (mpcBridge) mpcBridge->activate(time.toSec());
+    mpcBridge->activate(time.toSec());
   }
 
   void Go2WBC::stopping(const ros::Time &time)
   {
-    if (mpcBridge) mpcBridge->deactivate();
+    mpcBridge->deactivate();
   }
 
   void Go2WBC::update(const ros::Time &time, const ros::Duration &period)
@@ -199,38 +193,15 @@ namespace legged
     desStates = traj->getDesiredStates();
     /* #endregion */
 
-    /* #region: MPC bridge (use_mpc: base references and contact forces from the MPC) */
-    if (mpcBridge) {
+    /* #region: MPC bridge (base references and contact forces from the MPC) */
+    {
       const double tMpc = time.toSec();   // monotonic across controller restarts
       traj->getPreviewSnapshot(mpcSnapshot, tMpc);
       mpcBridge->setSnapshot(mpcSnapshot);
       mpcBridge->setObservation(tMpc, estResult.pos, estResult.rpy, estResult.rBody2World, estResult.vWorld,
                                 estResult.omegaWorld, desStates.contactStates);
-      const legged_mpc::MpcBridge::Status mpcStatus = mpcBridge->evaluate(tMpc, mpcMaxSolutionAge);
-
-      if (mpcStatus == legged_mpc::MpcBridge::Status::Valid) {
-        const Eigen::Vector3d& n = mpcSnapshot.groundNormal;   // estimated ground normal (same one the MPC uses)
-        mpcBridge->computeBaseReference(desStates.pFootWorld_des, n, mpcRef);
-        desStates.pos_des = mpcRef.pos;
-        desStates.rpy_des = mpcRef.rpy;
-        desStates.vWorld_des = mpcRef.vel;
-        desStates.omegaWorld_des = mpcRef.omega;
-        desStates.aWorld_des = mpcRef.acc;
-        desStates.domegaWorld_des = mpcRef.domega;
-        wbc->setUseMpc(true);
-        wbc->setDesiredContactForces(mpcRef.forces);
-        if (mpcFallback) ROS_INFO("Go2WBC | MPC solution valid again, closing the loop");
-        mpcFallback = false;
-      } else {
-        // safety: this tick runs the old behaviour (trajectory layer references, lambda_des = 0, no feedforward)
-        wbc->setUseMpc(false);
-        if (!mpcFallback || (time - mpcLastWarn).toSec() > 1.0) {
-          ROS_WARN("Go2WBC | MPC fallback (%s, age %.1f ms): trajectory layer references, no force/acc feedforward",
-                   legged_mpc::MpcBridge::statusName(mpcStatus), mpcBridge->getSolutionAge()*1e3);
-          mpcLastWarn = time;
-        }
-        mpcFallback = true;
-      }
+      mpcBridge->update(tMpc, desStates);   // false: no MPC solution since starting(), desStates stays as the trajectory layer wrote it
+      wbc->setDesiredContactForces(mpcBridge->getContactForces());
     }
     /* #endregion */
 

@@ -77,6 +77,9 @@ MpcBridge::~MpcBridge() {
 
 void MpcBridge::activate(double time) {
   activationTime_ = time;
+  waitFirst_ = true;
+  haveRef_ = false;
+  lastWarnTime_ = -1e9;
   resetRequested_ = true;
   active_ = true;
 }
@@ -84,8 +87,13 @@ void MpcBridge::activate(double time) {
 void MpcBridge::deactivate() { active_ = false; }
 
 void MpcBridge::setSnapshot(const PreviewSnapshot& snapshot) {
-  std::unique_lock<std::mutex> lock(snapshotMutex_, std::try_to_lock);
-  if (!lock.owns_lock()) return;  // MPC thread is copying the previous one; the next tick brings a newer snapshot
+  terrainNormal_ = snapshot.groundNormal;  // estimated ground normal, for update() of this tick
+  std::unique_lock<std::mutex> lock(snapshotMutex_, std::defer_lock);
+  if (waitFirst_) {
+    lock.lock();  // first tick after activate(): update() waits for a solution of exactly this snapshot
+  } else if (!lock.try_lock()) {
+    return;  // MPC thread is copying the previous one; the next tick brings a newer snapshot
+  }
   snapshotBuffer_ = snapshot;
   snapshotValid_ = true;
   haveSnapshot_ = true;
@@ -105,6 +113,7 @@ void MpcBridge::setObservation(double time, const Eigen::Vector3d& basePos, cons
 
   contact_flag_t flags;
   for (size_t i = 0; i < NUM_LEGS; i++) flags[i] = contact[i] == 1;
+  contact_ = contact;
   observation_.mode = contactFlagsToMode(flags);
   observation_.time = time;
 
@@ -113,7 +122,7 @@ void MpcBridge::setObservation(double time, const Eigen::Vector3d& basePos, cons
   haveObservation_ = true;
 }
 
-MpcBridge::Status MpcBridge::evaluate(double time, double maxSolutionAge) {
+MpcBridge::Status MpcBridge::evaluate(double time) {
   if (!active_) return Status::Inactive;
   mrt_->updatePolicy();
   if (!mrt_->initialPolicyReceived()) return Status::NoSolution;
@@ -122,11 +131,57 @@ MpcBridge::Status MpcBridge::evaluate(double time, double maxSolutionAge) {
   if (t0 < activationTime_) return Status::NoSolution;  // computed before the last activation
   solutionAge_ = time - t0;
   if (lastSolveFailed_) return Status::SolverError;
-  if (solutionAge_ > maxSolutionAge) return Status::TooOld;
+  if (solutionAge_ > maxSolutionAge_) return Status::TooOld;
 
   mrt_->evaluatePolicy(time, observation_.state, xOpt_, uOpt_, modeOpt_);
   if (!xOpt_.allFinite() || !uOpt_.allFinite()) return Status::NotFinite;
   return Status::Valid;
+}
+
+bool MpcBridge::update(double time, DesiredStates& desStates) {
+  Status status = evaluate(time);
+
+  // First call after activate(): the control loop waits here (wall time) until the MPC delivers its first solution.
+  if (waitFirst_) {
+    waitFirst_ = false;
+    const auto waitStart = std::chrono::steady_clock::now();
+    const auto elapsed = [&]() { return std::chrono::duration<double>(std::chrono::steady_clock::now() - waitStart).count(); };
+    while (status != Status::Valid && status != Status::Inactive && elapsed() < firstSolutionTimeout_) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      status = evaluate(time);
+    }
+    if (status == Status::Valid) {
+      std::cerr << "[MpcBridge] first MPC solution after " << elapsed() * 1e3 << " ms" << std::endl;
+    } else {
+      std::cerr << "[MpcBridge] ERROR: no MPC solution within " << firstSolutionTimeout_ << " s (" << statusName(status)
+                << "); trajectory layer references and zero contact forces until one arrives" << std::endl;
+    }
+  }
+
+  if (status == Status::Valid) {
+    computeBaseReference(desStates.pFootWorld_des, terrainNormal_, heldRef_);
+    haveRef_ = true;
+  } else if (!haveRef_) {
+    for (auto& f : contactForces_) f.setZero();  // not the forces of an earlier activation
+    return false;  // there has never been a solution since activate()
+  } else if (time - lastWarnTime_ > 1.0) {
+    // no usable solution this tick: the last valid one is held (heldRef_ is not updated)
+    std::cerr << "[MpcBridge] WARNING: no valid MPC solution (" << statusName(status) << ", age " << solutionAge_ * 1e3
+              << " ms): holding the last valid one" << std::endl;
+    lastWarnTime_ = time;
+  }
+
+  desStates.pos_des = heldRef_.pos;
+  desStates.rpy_des = heldRef_.rpy;
+  desStates.vWorld_des = heldRef_.vel;
+  desStates.omegaWorld_des = heldRef_.omega;
+  desStates.aWorld_des = heldRef_.acc;
+  desStates.domegaWorld_des = heldRef_.domega;
+  contactForces_ = heldRef_.forces;
+  for (size_t i = 0; i < NUM_LEGS; i++) {
+    if (contact_[i] != 1) contactForces_[i].setZero();  // a held solution may be from before this leg lifted off
+  }
+  return true;
 }
 
 const char* MpcBridge::statusName(Status status) {

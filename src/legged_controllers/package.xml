@@ -31,6 +31,7 @@
     <depend>qpoases_catkin</depend>
 
     <exec_depend>controller_manager</exec_depend>
+    <exec_depend>legged_unitree_description</exec_depend>
 
     <export>
         <controller_interface plugin="${prefix}/legged_controllers_plugins.xml"/>

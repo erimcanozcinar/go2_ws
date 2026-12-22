@@ -8,7 +8,3 @@ controllers:
     type: legged/Go2DampingMode
   go2_wbc_controller:
     type: legged/Go2WBC
-    use_mpc: true   # true: WBC uses the MPC plan (base acceleration feedforward, vertical velocity, contact forces)
-    # Optional (defaults in Go2WBC.cpp):
-    # mpc_max_solution_age: 0.1    # [s] older MPC solutions -> safety fallback to the trajectory layer references
-    # mpc_task_file: <legged_mpc>/config/go2/task.info

@@ -34,14 +34,7 @@ class WBC {
     // QP'nin çözdüğü temas kuvvetleri, dünya çerçevesi, bacaklar RF, LF, RH, LH (havadaki bacakta ~0)
     std::array<Eigen::Vector3d, 4> getContactForces() const { return fCon; }
 
-    // MPC mode (use_mpc). Off by default; when off the WBC behaves exactly as before.
-    // When on: the base acceleration feedforward (aWorld_des, domegaWorld_des) and vWorld_des.z are used,
-    // and the contact force task tracks the forces given with setDesiredContactForces().
-    // May be switched at run time (MPC safety fallback): switching off clears the desired contact forces
-    // (lambda_des = 0) and the base acceleration feedforward.
-    void setUseMpc(bool flag);
-    bool getUseMpc() const { return useMpc; }
-    // Desired contact forces, world frame, legs RF, LF, RH, LH (only used in MPC mode; ignored otherwise)
+    // Desired contact forces of the MPC, world frame, legs RF, LF, RH, LH (tracked by the contact force task)
     void setDesiredContactForces(const std::array<Eigen::Vector3d, 4>& forces);
 
     private:
@@ -76,7 +69,6 @@ class WBC {
 
     double slackWarnTol = 1e-3;     // bu değerin üstündeki slack normu loglanır
 
-    bool useMpc = false;
 };
 
 #endif

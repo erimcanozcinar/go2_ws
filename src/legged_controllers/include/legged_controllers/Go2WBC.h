@@ -90,16 +90,11 @@ private:
     Eigen::VectorXd tauFF, qRef,dqRef;
     Eigen::VectorXd genCoord, genVel;
 
-    bool useMpc = false;    // ROS param "use_mpc" of the controller (default false)
-
-    // MPC bridge (created when use_mpc is true): the SRB MPC runs in its own thread, follows the trajectory layer
-    // and gives the WBC its base references and contact forces; safety fallback to the old behaviour per tick.
-    double mpcMaxSolutionAge = 0.1;                       // [s] older solutions are treated as invalid
+    // MPC bridge: the SRB MPC runs in its own thread, follows the trajectory layer
+    // and gives the WBC its base references and contact forces (waiting for the first solution and holding the
+    // last valid one are handled inside the bridge).
     std::unique_ptr<legged_mpc::MpcBridge> mpcBridge;
     PreviewSnapshot mpcSnapshot;
-    legged_mpc::MpcBridge::BaseReference mpcRef;
-    bool mpcFallback = false;          // use_mpc: last tick ran the old behaviour
-    ros::Time mpcLastWarn;
 
     bool dampingMode = false;
     bool first = false;
