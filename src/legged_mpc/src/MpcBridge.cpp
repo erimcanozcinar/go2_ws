@@ -274,7 +274,9 @@ void MpcBridge::mpcThreadLoop() {
       lastSolvedObservationTime = -1.0;
     }
     const double tObs = lastObservationTime_;
-    if (tObs == lastSolvedObservationTime) {  // nothing new from the control loop
+    // An observation from before the last activate() is left from the previous run of the controller: solving it would
+    // put the horizon in the past, and the MPC then rejects every new observation that lies behind that horizon.
+    if (tObs == lastSolvedObservationTime || tObs < activationTime_) {  // nothing new from the control loop
       std::this_thread::sleep_for(std::chrono::microseconds(200));
       continue;
     }

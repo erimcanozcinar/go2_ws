@@ -193,7 +193,7 @@ class MpcBridge {
   std::array<Eigen::Vector3d, 4> footAcc_{{Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero()}};
   size_t modeOpt_ = MODE_STANCE;
   double solutionAge_ = 1e9;
-  double activationTime_ = 0.0;
+  std::atomic<double> activationTime_{0.0};   // written by activate(), read by the MPC thread
   Eigen::Vector3d terrainNormal_ = Eigen::Vector3d::UnitZ();   // world, ground normal of the last snapshot given to setSnapshot()
   std::array<int, 4> contact_{{1, 1, 1, 1}};   // contact flags of the last observation
 
