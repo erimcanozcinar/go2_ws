@@ -27,8 +27,8 @@ void GamePad::joyCallback(const sensor_msgs::Joy::ConstPtr& msg) {
 
     if(fabs(msg->axes[6]) == 1 && prev_axes_state[6] == 0) {
         selectedGait -= msg->axes[6];
-        if(selectedGait > 3) selectedGait = 1;
-        else if(selectedGait < 1) selectedGait = 3;
+        if(selectedGait > 4) selectedGait = 1;
+        else if(selectedGait < 1) selectedGait = 4;
     }
     
 
