@@ -1,10 +1,10 @@
-#include "legged_mpc/SrbConstraints.h"
+#include "legged_mpc/ForceConstraints.h"
 
 namespace legged_mpc {
 
 /* ----------------------------------------- ZeroForceConstraint ----------------------------------------- */
 
-ZeroForceConstraint::ZeroForceConstraint(std::shared_ptr<const SrbReferenceManager> referenceManagerPtr, size_t leg)
+ZeroForceConstraint::ZeroForceConstraint(std::shared_ptr<const MpcReferenceManager> referenceManagerPtr, size_t leg)
     : ocs2::StateInputConstraint(ocs2::ConstraintOrder::Linear), referenceManagerPtr_(std::move(referenceManagerPtr)), leg_(leg) {}
 
 bool ZeroForceConstraint::isActive(ocs2::scalar_t time) const {
@@ -27,7 +27,7 @@ ocs2::VectorFunctionLinearApproximation ZeroForceConstraint::getLinearApproximat
 
 /* -------------------------------------- FrictionPyramidConstraint -------------------------------------- */
 
-FrictionPyramidConstraint::FrictionPyramidConstraint(std::shared_ptr<const SrbReferenceManager> referenceManagerPtr, size_t leg,
+FrictionPyramidConstraint::FrictionPyramidConstraint(std::shared_ptr<const MpcReferenceManager> referenceManagerPtr, size_t leg,
                                                      Config config)
     : ocs2::StateInputConstraint(ocs2::ConstraintOrder::Linear),
       referenceManagerPtr_(std::move(referenceManagerPtr)),

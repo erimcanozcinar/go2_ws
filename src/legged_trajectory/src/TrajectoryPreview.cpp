@@ -12,12 +12,23 @@ std::array<int, 4> TrajectoryPreview::contactAt(double t) const {
     return contactSequence[static_cast<size_t>(it - eventTimes.begin())];
 }
 
+namespace {
+// Swing that leg i of the gait is in (gait evaluated for the tick at time t): the swing polynomial of the trajectory
+// layer runs over the leg's swing period and is at the gait's swing phase now
+SwingPreview currentSwing(const Gait& gait, int i, double t) {
+    const double swingPeriod = gait.getSwingPeriod(i);
+    const double tStart = t - gait.getPhase()[i] * swingPeriod;
+    return {tStart, tStart + swingPeriod};
+}
+}  // namespace
+
 void TrajectoryPreview::clear() {
     t0 = 0.0;
     horizon = 0.0;
     eventTimes.clear();
     contactSequence.clear();
     for (auto& s : stances) s.clear();
+    for (auto& s : swings) s.clear();
 }
 
 void buildTrajectoryPreview(const PreviewSnapshot& s, double horizon, TrajectoryPreview& out) {
@@ -50,6 +61,8 @@ void buildTrajectoryPreview(const PreviewSnapshot& s, double horizon, Trajectory
     for (int i = 0; i < 4; i++) {
         if (prev[i] == 1) {
             out.stances[i].push_back({s.time, tEndHorizon, s.pFootMeasured[i], true});
+        } else {
+            out.swings[i].push_back(currentSwing(gait, i, s.time));
         }
         target[i] = s.pf[i];
     }
@@ -83,6 +96,7 @@ void buildTrajectoryPreview(const PreviewSnapshot& s, double horizon, Trajectory
             }
             if (cur[i] == 0 && prev[i] == 1) {           // lift-off
                 if (!out.stances[i].empty()) out.stances[i].back().tEnd = t;
+                out.swings[i].push_back(currentSwing(gait, i, t));
             } else if (cur[i] == 1 && prev[i] == 0) {    // touchdown
                 out.stances[i].push_back({t, tEndHorizon, target[i], false});
             }

@@ -90,9 +90,9 @@ private:
     Eigen::VectorXd tauFF, qRef,dqRef;
     Eigen::VectorXd genCoord, genVel;
 
-    // MPC bridge: the SRB MPC runs in its own thread, follows the trajectory layer
-    // and gives the WBC its base references and contact forces (waiting for the first solution and holding the
-    // last valid one are handled inside the bridge).
+    // MPC bridge: the centroidal MPC runs in its own thread, follows the gait schedule of the trajectory layer
+    // and gives the WBC its base, foot and joint references and contact forces (waiting for the first solution and
+    // holding the last valid one are handled inside the bridge).
     std::unique_ptr<legged_mpc::MpcBridge> mpcBridge;
     PreviewSnapshot mpcSnapshot;
 

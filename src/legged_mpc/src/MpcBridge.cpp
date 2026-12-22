@@ -4,11 +4,11 @@
 #include <chrono>
 #include <cmath>
 #include <iostream>
-#include <vector>
+#include <stdexcept>
 
 #include <ocs2_robotic_tools/common/RotationTransforms.h>
 
-#include "legged_mpc/SrbCost.h"
+#include "legged_mpc/CentroidalFlowMap.h"
 
 namespace legged_mpc {
 
@@ -18,37 +18,18 @@ Eigen::Matrix3d rotZyx(double yaw, double pitch, double roll) {
           Eigen::AngleAxisd(roll, Eigen::Vector3d::UnitX()))
       .toRotationMatrix();
 }
-
-// Thrown by updateReferences() when the new mode schedule contradicts the one of the previous solve
-struct ModeScheduleChanged : std::exception {
-  const char* what() const noexcept override { return "mode schedule changed"; }
-};
-
-// true if the new schedule continues the old one over the horizon [t0, t1] of the previous solution: after dropping
-// the modes of the old schedule that are already over, both have the same mode sequence and event times.
-// This is the only case in which OCS2 may safely warm start from the previous solution.
-bool continuesPrevious(const ocs2::ModeSchedule& oldSchedule, const ocs2::ModeSchedule& newSchedule, double t0, double t1, double tol) {
-  const auto upperBoundIndex = [](const ocs2::scalar_array_t& times, double t) {
-    return static_cast<size_t>(std::upper_bound(times.begin(), times.end(), t) - times.begin());
-  };
-  const size_t oldLast = upperBoundIndex(oldSchedule.eventTimes, t1);
-  const size_t newFirst = upperBoundIndex(newSchedule.eventTimes, t0);
-  const size_t newLast = upperBoundIndex(newSchedule.eventTimes, t1);
-
-  size_t oldFirst = upperBoundIndex(oldSchedule.eventTimes, t0);
-  while (oldFirst <= oldLast && oldSchedule.modeSequence[oldFirst] != newSchedule.modeSequence[newFirst]) oldFirst++;
-  if (oldFirst > oldLast || oldLast - oldFirst != newLast - newFirst) return false;
-
-  for (size_t i = 0; i <= oldLast - oldFirst; i++) {
-    if (oldSchedule.modeSequence[oldFirst + i] != newSchedule.modeSequence[newFirst + i]) return false;
-    if (i < oldLast - oldFirst && std::abs(oldSchedule.eventTimes[oldFirst + i] - newSchedule.eventTimes[newFirst + i]) > tol) return false;
-  }
-  return true;
-}
 }  // namespace
 
 MpcBridge::MpcBridge(const std::string& taskFile, const std::string& urdfFile, bool verbose)
-    : interface_(new SrbMpcInterface(taskFile, urdfFile, verbose)) {
+    : interface_(new CentroidalMpcInterface(taskFile, urdfFile, verbose)) {
+  footRadius_ = interface_->footRadius();
+  robotModel_ = RigidBodyModel<double>(urdfFile, ReferenceFrame::GLOBAL);
+  const CentroidalQuantities<double> c =
+      computeCentroidalQuantities<double>(robotModel_, Eigen::Vector3d(Eigen::Vector3d::Zero()), interface_->nominalJointPos());
+  nominalMass_ = c.mass;
+  nominalComOffsetBody_ = c.comOffsetWorld;
+  nominalInertiaBody_ = c.A.block<3, 3>(0, 0);
+
   mpc_ = interface_->makeMpc();
   mrt_ = std::make_unique<ocs2::MPC_MRT_Interface>(*mpc_);
   previewHorizon_ = interface_->mpcSettings().timeHorizon_;
@@ -59,6 +40,8 @@ MpcBridge::MpcBridge(const std::string& taskFile, const std::string& urdfFile, b
   observation_.input = interface_->getNominalInput(MODE_STANCE);
   xOpt_ = observation_.state;
   uOpt_ = observation_.input;
+  xNext_ = xOpt_;
+  uNext_ = uOpt_;
 
   interface_->getReferenceManagerPtr()->setUpdateCallback(
       [this](ocs2::scalar_t initTime, ocs2::scalar_t finalTime, const ocs2::vector_t& initState, ocs2::TargetTrajectories& targets,
@@ -80,6 +63,8 @@ void MpcBridge::activate(double time) {
   waitFirst_ = true;
   haveRef_ = false;
   lastWarnTime_ = -1e9;
+  jointAcc_.setZero();
+  for (auto& a : footAcc_) a.setZero();
   resetRequested_ = true;
   active_ = true;
 }
@@ -100,16 +85,15 @@ void MpcBridge::setSnapshot(const PreviewSnapshot& snapshot) {
 }
 
 void MpcBridge::setObservation(double time, const Eigen::Vector3d& basePos, const Eigen::Vector3d& rpy,
-                               const Eigen::Matrix3d& rBody2World, const Eigen::Vector3d& baseVelWorld, const Eigen::Vector3d& omegaWorld,
-                               const std::array<int, 4>& contact) {
-  const Eigen::Vector3d r = rBody2World * interface_->getModelParams().comOffsetBody;  // base -> CoM, world
-  auto& x = observation_.state;
-  x.segment<3>(IDX_POS) = basePos + r;
-  x(IDX_EULER + 0) = rpy(2);  // yaw
-  x(IDX_EULER + 1) = rpy(1);  // pitch
-  x(IDX_EULER + 2) = rpy(0);  // roll
-  x.segment<3>(IDX_VEL) = baseVelWorld + omegaWorld.cross(r);
-  x.segment<3>(IDX_OMEGA) = omegaWorld;
+                               const Eigen::Vector3d& baseVelWorld, const Eigen::Vector3d& omegaWorld, const std::array<int, 4>& contact,
+                               const Eigen::Vector3d (&qJoint)[NUM_LEGS], const Eigen::Vector3d (&dqJoint)[NUM_LEGS]) {
+  Eigen::Matrix<double, CENTROIDAL_NUM_JOINTS, 1> q, dq;
+  for (size_t i = 0; i < NUM_LEGS; i++) {
+    q.segment<3>(3 * i) = qJoint[i];
+    dq.segment<3>(3 * i) = dqJoint[i];
+  }
+  centroidalStateFromBase<double>(robotModel_, basePos, Eigen::Vector3d(rpy(2), rpy(1), rpy(0)), omegaWorld, baseVelWorld, q, dq,
+                                  observation_.state);
 
   contact_flag_t flags;
   for (size_t i = 0; i < NUM_LEGS; i++) flags[i] = contact[i] == 1;
@@ -135,6 +119,12 @@ MpcBridge::Status MpcBridge::evaluate(double time) {
 
   mrt_->evaluatePolicy(time, observation_.state, xOpt_, uOpt_, modeOpt_);
   if (!xOpt_.allFinite() || !uOpt_.allFinite()) return Status::NotFinite;
+  size_t modeNext = modeOpt_;
+  mrt_->evaluatePolicy(time + kLookahead, observation_.state, xNext_, uNext_, modeNext);
+  nextValid_ = modeNext == modeOpt_ && xNext_.allFinite() && uNext_.allFinite();
+  if (nextValid_) {
+    jointAcc_ = (uNext_.segment<CENTROIDAL_NUM_JOINTS>(IDX_C_DQ) - uOpt_.segment<CENTROIDAL_NUM_JOINTS>(IDX_C_DQ)) / kLookahead;
+  }
   return Status::Valid;
 }
 
@@ -159,13 +149,14 @@ bool MpcBridge::update(double time, DesiredStates& desStates) {
   }
 
   if (status == Status::Valid) {
-    computeBaseReference(desStates.pFootWorld_des, terrainNormal_, heldRef_);
+    computeFootReference(heldFeet_);
+    computeBaseReference(terrainNormal_, heldRef_);
     haveRef_ = true;
   } else if (!haveRef_) {
     for (auto& f : contactForces_) f.setZero();  // not the forces of an earlier activation
     return false;  // there has never been a solution since activate()
   } else if (time - lastWarnTime_ > 1.0) {
-    // no usable solution this tick: the last valid one is held (heldRef_ is not updated)
+    // no usable solution this tick: the last valid one is held (heldRef_ / heldFeet_ are not updated)
     std::cerr << "[MpcBridge] WARNING: no valid MPC solution (" << statusName(status) << ", age " << solutionAge_ * 1e3
               << " ms): holding the last valid one" << std::endl;
     lastWarnTime_ = time;
@@ -177,9 +168,21 @@ bool MpcBridge::update(double time, DesiredStates& desStates) {
   desStates.omegaWorld_des = heldRef_.omega;
   desStates.aWorld_des = heldRef_.acc;
   desStates.domegaWorld_des = heldRef_.domega;
+  desStates.pFootWorld_des = heldFeet_.pos;
+  desStates.vFootWorld_des = heldFeet_.vel;
+  desStates.aFootWorld_des = heldFeet_.acc;
   contactForces_ = heldRef_.forces;
   for (size_t i = 0; i < NUM_LEGS; i++) {
     if (contact_[i] != 1) contactForces_[i].setZero();  // a held solution may be from before this leg lifted off
+  }
+  return true;
+}
+
+bool MpcBridge::getJointReference(Eigen::VectorXd& q, Eigen::VectorXd& dq) const {
+  if (!haveRef_) return false;
+  for (size_t i = 0; i < NUM_LEGS; i++) {
+    q.segment<3>(3 * i) = heldFeet_.q[i];
+    dq.segment<3>(3 * i) = heldFeet_.dq[i];
   }
   return true;
 }
@@ -196,37 +199,31 @@ const char* MpcBridge::statusName(Status status) {
   return "?";
 }
 
-void MpcBridge::computeBaseReference(const std::array<Eigen::Vector3d, 4>& footPos, const Eigen::Vector3d& terrainNormal,
-                                     BaseReference& ref) const {
-  const SrbModelParams& mp = interface_->getModelParams();
-  const Eigen::Vector3d pCom = xOpt_.segment<3>(IDX_POS);
-  const double yaw = xOpt_(IDX_EULER + 0), pitch = xOpt_(IDX_EULER + 1), roll = xOpt_(IDX_EULER + 2);
-  const Eigen::Vector3d vCom = xOpt_.segment<3>(IDX_VEL);
-  const Eigen::Vector3d omega = xOpt_.segment<3>(IDX_OMEGA);
-  const Eigen::Matrix3d R = rotZyx(yaw, pitch, roll);
+void MpcBridge::computeBaseReference(const Eigen::Vector3d& terrainNormal, BaseReference& ref) const {
+  // equations 3-5 at the optimal state and input; the contact points come from the state (leg kinematics)
+  const Eigen::Vector3d contactOffset = footRadius_ * terrainNormal;
+  centroidalBaseAcceleration<double>(robotModel_, xOpt_, uOpt_, jointAcc_, contactOffset, interface_->getModelParams().gravity, ref.omega,
+                                     ref.vel, ref.domega, ref.acc);
+  ref.pos = xOpt_.segment<3>(IDX_C_POS);
+  ref.rpy << xOpt_(IDX_C_EULER + 2), xOpt_(IDX_C_EULER + 1), xOpt_(IDX_C_EULER + 0);
+  for (size_t i = 0; i < NUM_LEGS; i++) ref.forces[i] = uOpt_.segment<3>(IDX_C_FORCE + 3 * i);
+}
 
-  // SRB dynamics (same equations as srbFlowMap) at the optimal state and input
-  Eigen::Vector3d force = Eigen::Vector3d::Zero(), torque = Eigen::Vector3d::Zero();
-  for (size_t i = 0; i < NUM_LEGS; i++) {
-    const Eigen::Vector3d f = uOpt_.segment<3>(3 * i);
-    const Eigen::Vector3d contactPoint = footPos[i] - footRadius_ * terrainNormal;
-    force += f;
-    torque += (contactPoint - pCom).cross(f);
-    ref.forces[i] = f;
+void MpcBridge::computeFootReference(FootReference& ref) {
+  Eigen::Matrix<double, 3 * NUM_LEGS, 1> pos, vel;
+  centroidalFootKinematics<double>(robotModel_, xOpt_, uOpt_, pos, vel);
+  if (nextValid_) {
+    Eigen::Matrix<double, 3 * NUM_LEGS, 1> posNext, velNext;
+    centroidalFootKinematics<double>(robotModel_, xNext_, uNext_, posNext, velNext);
+    for (size_t i = 0; i < NUM_LEGS; i++) footAcc_[i] = (velNext.segment<3>(3 * i) - vel.segment<3>(3 * i)) / kLookahead;
   }
-  const Eigen::Matrix3d IW = R * mp.inertiaBody * R.transpose();
-  const Eigen::Matrix3d IWinv = R * mp.inertiaBody.inverse() * R.transpose();
-  const Eigen::Vector3d aCom = force / mp.mass - Eigen::Vector3d(0.0, 0.0, mp.gravity);
-  const Eigen::Vector3d domega = IWinv * (torque - omega.cross(IW * omega));
-
-  // CoM -> base frame origin
-  const Eigen::Vector3d r = R * mp.comOffsetBody;
-  ref.pos = pCom - r;
-  ref.rpy << roll, pitch, yaw;
-  ref.vel = vCom - omega.cross(r);
-  ref.omega = omega;
-  ref.acc = aCom - domega.cross(r) - omega.cross(omega.cross(r));
-  ref.domega = domega;
+  for (size_t i = 0; i < NUM_LEGS; i++) {
+    ref.acc[i] = footAcc_[i];
+    ref.pos[i] = pos.segment<3>(3 * i);
+    ref.vel[i] = vel.segment<3>(3 * i);
+    ref.q[i] = xOpt_.segment<3>(IDX_C_Q + 3 * i);
+    ref.dq[i] = uOpt_.segment<3>(IDX_C_DQ + 3 * i);
+  }
 }
 
 MpcBridge::Stats MpcBridge::getStats() const {
@@ -248,7 +245,6 @@ void MpcBridge::mpcThreadLoop() {
     }
     if (resetRequested_.exchange(false)) {
       mrt_->resetMpcNode(makeInitialTargets());
-      lastModeScheduleValid_ = false;
       lastSolveFailed_ = false;
       lastSolvedObservationTime = -1.0;
     }
@@ -261,15 +257,7 @@ void MpcBridge::mpcThreadLoop() {
     const auto start = clock::now();
     bool ok = true;
     try {
-      try {
-        mrt_->advanceMpc();
-      } catch (const ModeScheduleChanged&) {
-        // The plan changed (gait switch): solve from scratch. Warm starting from the previous solution would make
-        // OCS2 adapt it to the new mode sequence (trajectory spreading), which corrupts memory for some sequences.
-        std::cerr << "[MpcBridge] mode schedule changed, MPC solver reset\n";
-        mrt_->resetMpcNode(makeInitialTargets());
-        mrt_->advanceMpc();
-      }
+      mrt_->advanceMpc();
     } catch (const std::exception& e) {
       ok = false;
       std::cerr << "[MpcBridge] MPC solve failed: " << e.what() << "\n";
@@ -288,6 +276,8 @@ void MpcBridge::mpcThreadLoop() {
       std::lock_guard<std::mutex> lock(statsMutex_);
       stats_.lastSolveMs = ms;
       stats_.maxSolveMs = std::max(stats_.maxSolveMs, ms);
+      stats_.histogram[std::min(stats_.histogram.size() - 1, static_cast<size_t>(ms / Stats::kBinMs))]++;
+      if (minPeriod.count() > 0.0 && ms > 1e3 * minPeriod.count()) stats_.overPeriodCount++;
       if (ok) {
         sumMs += ms;
         stats_.solveCount++;
@@ -318,37 +308,11 @@ void MpcBridge::updateReferences(ocs2::scalar_t initTime, ocs2::scalar_t finalTi
   const double horizon = std::max(finalTime, initTime + previewHorizon_) - s.time + 0.1;
   buildTrajectoryPreview(s, horizon, preview_);
 
-  // mode schedule = contact schedule of the gait scheduler. A contact change predicted for tick k already holds at
-  // tick k (conState of that tick), while OCS2's modeAtTime(eventTime) returns the mode before the event: shift the
-  // events by half a control period so that the mode at every tick equals the scheduler's contact state.
-  modeSchedule.eventTimes = preview_.eventTimes;
-  for (auto& te : modeSchedule.eventTimes) te -= 0.5 * s.dT;
-  modeSchedule.modeSequence.resize(preview_.contactSequence.size());
-  for (size_t k = 0; k < preview_.contactSequence.size(); k++) {
-    contact_flag_t flags;
-    for (size_t i = 0; i < NUM_LEGS; i++) flags[i] = preview_.contactSequence[k][i] == 1;
-    modeSchedule.modeSequence[k] = contactFlagsToMode(flags);
-  }
+  buildModeSchedule(s, preview_, modeSchedule);
 
-  // The solver warm starts from the previous solution only if the new schedule continues the previous one
-  if (lastModeScheduleValid_ && !continuesPrevious(lastModeSchedule_, modeSchedule, lastInitTime_, lastFinalTime_, 0.25 * s.dT)) {
-    lastModeScheduleValid_ = false;
-    throw ModeScheduleChanged();   // handled in mpcThreadLoop(): solver reset, then this function runs again
-  }
-  lastModeSchedule_ = modeSchedule;
-  lastInitTime_ = initTime;
-  lastFinalTime_ = finalTime;
-  lastModeScheduleValid_ = true;
-
-  // footholds: contact point = foot sphere center - radius * normal
-  // terrain normal from the slope estimate of the trajectory layer (friction pyramid and contact point offset)
-  footholds.terrainNormal = s.groundNormal;   // estimated ground normal of the snapshot
-  for (size_t i = 0; i < NUM_LEGS; i++) {
-    footholds.legs[i].clear();
-    for (const auto& st : preview_.stances[i]) {
-      footholds.legs[i].push_back({st.tStart, st.tEnd, st.pos - footRadius_ * footholds.terrainNormal});
-    }
-  }
+  // estimated ground normal of the snapshot (friction pyramid, contact point offset and swing heights)
+  footholds.terrainNormal = s.groundNormal;
+  buildSwingHeights(s, preview_, interface_->swingClearance(), footholds);
 
   // targets: from the desired base pose of this tick, moving with the joystick command (zero in STAND)
   const bool stand = s.gait.getGaitType() == STAND;
@@ -356,8 +320,7 @@ void MpcBridge::updateReferences(ocs2::scalar_t initTime, ocs2::scalar_t finalTi
   vBody(2) = 0.0;
   const double wz = stand ? 0.0 : s.wzCmd;
   const double roll = s.rpyDes(0), pitch = s.rpyDes(1);
-  const Eigen::Vector3d& comOffset = interface_->getModelParams().comOffsetBody;
-  const SrbModelParams& mp = interface_->getModelParams();
+  const ocs2::vector_t xNominal = interface_->getNominalState();  // joints at the nominal stance
 
   const size_t n = static_cast<size_t>(std::ceil(horizon / targetDt_)) + 1;
   targets.timeTrajectory.resize(n);
@@ -369,22 +332,23 @@ void MpcBridge::updateReferences(ocs2::scalar_t initTime, ocs2::scalar_t finalTi
   for (size_t k = 0; k < n; k++) {
     const double t = s.time + k * targetDt_;
     const Eigen::Matrix3d R = rotZyx(yaw, pitch, roll);
-    const Eigen::Vector3d r = R * comOffset;
+    const Eigen::Vector3d r = R * nominalComOffsetBody_;
     const Eigen::Vector3d omega(0.0, 0.0, wz);
     // commanded velocity, tangent to the terrain plane: on a slope the base climbs with the ground
     Eigen::Vector3d vWorld = Eigen::AngleAxisd(yaw, Eigen::Vector3d::UnitZ()) * vBody;
     vWorld(2) = -(nTerrain(0) * vWorld(0) + nTerrain(1) * vWorld(1)) / nTerrain(2);
 
-    ocs2::vector_t x(STATE_DIM);
-    x.segment<3>(IDX_POS) = basePos + r;
-    x(IDX_EULER + 0) = yaw;
-    x(IDX_EULER + 1) = pitch;
-    x(IDX_EULER + 2) = roll;
-    x.segment<3>(IDX_VEL) = vWorld + omega.cross(r);
-    x.segment<3>(IDX_OMEGA) = omega;
+    // momentum of the robot moving as one body in the nominal stance: l / m = v_com, k / m = I_G omega / m
+    ocs2::vector_t x = xNominal;
+    x.segment<3>(IDX_C_VCOM) = vWorld + omega.cross(r);
+    x.segment<3>(IDX_C_ANG) = R * (nominalInertiaBody_ * (R.transpose() * omega)) / nominalMass_;
+    x.segment<3>(IDX_C_POS) = basePos;
+    x(IDX_C_EULER + 0) = yaw;
+    x(IDX_C_EULER + 1) = pitch;
+    x(IDX_C_EULER + 2) = roll;
     targets.timeTrajectory[k] = t;
     targets.stateTrajectory[k] = std::move(x);
-    targets.inputTrajectory[k] = nominalInput(modeSchedule.modeAtTime(t), mp.mass, mp.gravity);
+    targets.inputTrajectory[k] = interface_->getNominalInput(modeSchedule.modeAtTime(t));
 
     // advance with the midpoint yaw (exact for constant command up to O(dt^3))
     Eigen::Vector3d step = Eigen::AngleAxisd(yaw + 0.5 * wz * targetDt_, Eigen::Vector3d::UnitZ()) * vBody * targetDt_;

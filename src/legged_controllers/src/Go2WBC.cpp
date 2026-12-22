@@ -30,7 +30,7 @@ namespace legged
   bool Go2WBC::init(hardware_interface::RobotHW *robot_hw, ros::NodeHandle &n)
   {
     ROS_INFO("TabletController | Init");
-    const std::string taskFile = ros::package::getPath("legged_mpc") + "/config/go2/task.info";
+    const std::string taskFile = ros::package::getPath("legged_mpc") + "/config/go2/task_centroidal.info";
     const std::string urdfFile = ros::package::getPath("legged_unitree_description") + "/urdf/go2/go2.urdf";
 
     go2Model = RigidBodyModel<double>(urdfFile, ReferenceFrame::GLOBAL);
@@ -156,6 +156,9 @@ namespace legged
   void Go2WBC::stopping(const ros::Time &time)
   {
     mpcBridge->deactivate();
+    const legged_mpc::MpcBridge::Stats st = mpcBridge->getStats();
+    ROS_INFO("Go2WBC | MPC solves %zu (failed %zu, longer than the MPC period %zu), solve time [ms]: mean %.2f, median %.2f, p99 %.2f, max %.2f",
+             st.solveCount, st.failCount, st.overPeriodCount, st.meanSolveMs, st.percentileMs(0.5), st.percentileMs(0.99), st.maxSolveMs);
   }
 
   void Go2WBC::update(const ros::Time &time, const ros::Duration &period)
@@ -193,13 +196,13 @@ namespace legged
     desStates = traj->getDesiredStates();
     /* #endregion */
 
-    /* #region: MPC bridge (base references and contact forces from the MPC) */
+    /* #region: MPC bridge (base and swing foot references and contact forces from the MPC) */
     {
       const double tMpc = time.toSec();   // monotonic across controller restarts
       traj->getPreviewSnapshot(mpcSnapshot, tMpc);
       mpcBridge->setSnapshot(mpcSnapshot);
-      mpcBridge->setObservation(tMpc, estResult.pos, estResult.rpy, estResult.rBody2World, estResult.vWorld,
-                                estResult.omegaWorld, desStates.contactStates);
+      mpcBridge->setObservation(tMpc, estResult.pos, estResult.rpy, estResult.vWorld, estResult.omegaWorld,
+                                desStates.contactStates, lowStates.qJoint, lowStates.dqJoint);
       mpcBridge->update(tMpc, desStates);   // false: no MPC solution since starting(), desStates stays as the trajectory layer wrote it
       wbc->setDesiredContactForces(mpcBridge->getContactForces());
     }
@@ -220,6 +223,7 @@ namespace legged
     wbc->run(genCoord, genVel);
     tauFF << wbc->getJointTorques()[0], wbc->getJointTorques()[1], wbc->getJointTorques()[2], wbc->getJointTorques()[3];
     dqRef << wbc->getJointVelDes()[0], wbc->getJointVelDes()[1], wbc->getJointVelDes()[2], wbc->getJointVelDes()[3];
+    mpcBridge->getJointReference(qRef, dqRef);   // joint PD references from the plan of the MPC (unchanged if it has no solution)
     /* #endregion */
     
     for (int i = 0; i < 12; i++) {   

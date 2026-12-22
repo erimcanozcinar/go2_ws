@@ -1,14 +1,53 @@
 #include "legged_mpc/FootholdPlan.h"
 
+#include <algorithm>
+#include <limits>
+#include <stdexcept>
+#include <string>
+
+#include "legged_trajectory/FootSwingTrajectory.hpp"
+
 namespace legged_mpc {
 
-Eigen::Vector3d FootholdPlan::getFoothold(size_t leg, double t) const {
-  const auto& segments = legs[leg];
-  if (segments.empty()) return Eigen::Vector3d::Zero();
-  for (const auto& s : segments) {
-    if (t <= s.tEnd) return s.pos;  // inside this segment, or in the swing before it
+void FootholdPlan::getSwingHeight(size_t leg, double t, double& height, double& heightRate) const {
+  const auto& segments = swings[leg];
+  if (segments.empty()) throw std::runtime_error("[FootholdPlan] no swing height for leg " + std::to_string(leg));
+  auto it = std::upper_bound(segments.begin(), segments.end(), t, [](double time, const SwingHeightSegment& s) { return time < s.tStart; });
+  if (it != segments.begin()) --it;
+
+  const double duration = it->tEnd - it->tStart;
+  const double phase = std::min(std::max((t - it->tStart) / duration, 0.0), 1.0);
+  // height polynomial of the trajectory layer's swing (static function: called from several solver threads)
+  const Eigen::Vector3d z =
+      PolynomialSwingTrajectory::FuncPoly6th(phase * duration, 0.0, duration, it->liftOff, 0.0, 0.0, it->touchDown, 0.0, 0.0, it->mid);
+  height = z(0);
+  heightRate = z(1);
+}
+
+double FootholdPlan::getSwingPhase(size_t leg, double t) const {
+  const auto& segments = swings[leg];
+  if (segments.empty()) throw std::runtime_error("[FootholdPlan] no swing segment for leg " + std::to_string(leg));
+  auto it = std::upper_bound(segments.begin(), segments.end(), t, [](double time, const SwingHeightSegment& s) { return time < s.tStart; });
+  if (it != segments.begin()) --it;
+  return std::min(std::max((t - it->tStart) / (it->tEnd - it->tStart), 0.0), 1.0);
+}
+
+void buildSwingHeights(const PreviewSnapshot& snapshot, const TrajectoryPreview& preview, double clearance, FootholdPlan& plan) {
+  const Eigen::Vector3d n = plan.terrainNormal.normalized();
+  // the estimated ground plane goes through the foot points of the feet in contact: n.p = groundOffset on it
+  const double ground = snapshot.groundOffset;
+
+  for (size_t i = 0; i < NUM_LEGS; i++) {
+    plan.swings[i].clear();
+    for (const SwingPreview& sw : preview.swings[i]) {
+      double liftOff = ground;
+      if (plan.swings[i].empty()) {
+        liftOff = n.dot(snapshot.contact[i] == 1 ? snapshot.pFootMeasured[i] : snapshot.p0[i]);
+      }
+      // as Trajectory::run(): the top is the clearance above the ground plane, or above the swing start if that is higher
+      plan.swings[i].push_back({sw.tStart, sw.tEnd, liftOff, std::max(liftOff, ground) + clearance, ground});
+    }
   }
-  return segments.back().pos;
 }
 
 }  // namespace legged_mpc

@@ -47,6 +47,15 @@ struct StancePreview {
     bool measured;   // true: leg is in stance at the snapshot, position measured; false: predicted touchdown
 };
 
+/**
+ * One swing phase of one leg within the preview, with the timing of the trajectory layer's swing polynomial (exact gait
+ * phase, not rounded to the control ticks): the contact changes at the first control tick at or after tStart / tEnd.
+ */
+struct SwingPreview {
+    double tStart;
+    double tEnd;
+};
+
 /** Contact schedule and footholds over [t0, t0 + horizon]. */
 struct TrajectoryPreview {
     double t0 = 0.0;
@@ -54,6 +63,7 @@ struct TrajectoryPreview {
     std::vector<double> eventTimes;                       // times at which any leg's contact changes, sorted
     std::vector<std::array<int, 4>> contactSequence;      // contact flags; size = eventTimes.size() + 1
     std::array<std::vector<StancePreview>, 4> stances;    // per leg, sorted by time
+    std::array<std::vector<SwingPreview>, 4> swings;      // per leg, sorted by tStart; the first one may already be running
 
     /** Contact flags at time t (left-closed intervals: a change at eventTimes[k] holds from eventTimes[k] on). */
     std::array<int, 4> contactAt(double t) const;
