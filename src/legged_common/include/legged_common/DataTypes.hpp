@@ -47,6 +47,8 @@ struct EstimatorData {
     // Ground plane fitted to the feet in contact, world frame: groundNormal.dot(p) = groundOffset
     Eigen::Vector3d groundNormal; // Unit normal of the ground, pointing up
     double groundOffset;          // Distance of the plane from the world origin along the normal
+    // Ground frame: z axis = groundNormal, tilted from the world by the shortest rotation (no yaw)
+    Eigen::Matrix3d rGround2World, rWorld2Ground; // Ground frame to world and its transpose
 
 };
 

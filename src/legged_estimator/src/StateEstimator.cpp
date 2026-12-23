@@ -170,6 +170,8 @@ Estimator::Estimator(Robot<double>* model, double dT) : dt(dT), _model(model) {
 
     result.groundNormal << 0, 0, 1;
     result.groundOffset = 0.02;   // plane of the foot sphere centers: foot radius above the ground
+    result.rGround2World.setIdentity();
+    result.rWorld2Ground.setIdentity();
 }
 
 Quat Estimator::orientationOffset(const Quat& q_imu) {
@@ -243,6 +245,8 @@ void Estimator::estimateGround(const std::array<int, 4>& contact_states) {
     const Eigen::Vector3d n(-a(1), -a(2), 1.0);
     result.groundNormal = n/n.norm();
     result.groundOffset = a(0)/n.norm();
+    result.rGround2World = Eigen::Quaterniond::FromTwoVectors(Eigen::Vector3d::UnitZ(), result.groundNormal).toRotationMatrix();
+    result.rWorld2Ground = result.rGround2World.transpose();
 }
 
 void Estimator::calcForwardKinematics(Robot<double>* _model, const RobotStates& _lowStates) {

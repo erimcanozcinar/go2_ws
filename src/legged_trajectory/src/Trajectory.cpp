@@ -61,11 +61,6 @@ void Trajectory::run(double _dT) {
     // body height above the ground under the body (the estimated plane goes through the foot sphere centers)
     Pcom_des(2) = footEndPos->getGroundHeight(_est->pos(0), _est->pos(1)) - footRadius + jStick->zCom;
 
-    // Ground frame: z axis = estimated ground normal. The swing trajectory is planned in this frame and rotated
-    // back to the world, so the foot is lifted along the ground normal.
-    const Eigen::Vector3d& nGround = _est->groundNormal;
-    const Eigen::Matrix3d rGround2World = Eigen::Quaterniond::FromTwoVectors(Eigen::Vector3d::UnitZ(), nGround).toRotationMatrix();
-
     for(int i = 0; i<4; i++) {
         if(contacts[i] == 1){
             // touchdown: a leg released into a new gait can land in the second half of that gait's stance
@@ -81,15 +76,17 @@ void Trajectory::run(double _dT) {
             // target on the estimated ground plane
             pf[i](2) = footEndPos->getGroundHeight(pf[i](0), pf[i](1));
 
-            const Eigen::Vector3d p0Ground = rGround2World.transpose()*p0[i];
-            const Eigen::Vector3d pfGround = rGround2World.transpose()*pf[i];
+            // The swing is planned in the ground frame of the estimator and rotated back to the world, so the foot
+            // is lifted along the ground normal (not along the body z axis, which moves with the body).
+            const Eigen::Vector3d p0Ground = _est->rWorld2Ground*p0[i];
+            const Eigen::Vector3d pfGround = _est->rWorld2Ground*pf[i];
             // highest point of the swing: foot height above the ground plane (pfGround lies on it), along the ground normal;
             // measured from the swing start point if that is higher than the plane
             const double zTop = std::max(p0Ground(2), pfGround(2)) + footEndPos->getFootHeight();
             footSwingTraj->footStepPlanner(i, phases[i], p0Ground, pfGround, zTop);
-            pFootWorld[i] = rGround2World*footSwingTraj->getFootPos();
-            vFootWorld[i] = rGround2World*footSwingTraj->getFootVel();
-            aFootWorld[i] = rGround2World*footSwingTraj->getFootAcc();
+            pFootWorld[i] = _est->rGround2World*footSwingTraj->getFootPos();
+            vFootWorld[i] = _est->rGround2World*footSwingTraj->getFootVel();
+            aFootWorld[i] = _est->rGround2World*footSwingTraj->getFootAcc();
         }        
 
         pFoot[i] = _est->rWorld2Body*(pFootWorld[i] - _est->pos) - pHip[i];
@@ -99,11 +96,10 @@ void Trajectory::run(double _dT) {
 
     // Body roll and pitch that keep the body parallel to the ground: body z axis = ground normal (ZYX Euler angles)
     const Eigen::Vector3d n = RotateYaw(_est->rpy(2)).transpose()*_est->groundNormal;   // normal in the yaw aligned frame
-    const Eigen::Vector2d estRP(atan2(-n(1), sqrt(n(0)*n(0) + n(2)*n(2))), atan2(n(0), n(2)));
 
     _desiredStates.pos_des = Pcom_des;
-    _desiredStates.rpy_des = Eigen::Vector3d(estRP(0), estRP(1), _est->rpy(2)+ dT*jStick->wBody(2));
-
+    _desiredStates.rpy_des = Eigen::Vector3d(atan2(-n(1), sqrt(n(0)*n(0) + n(2)*n(2))), atan2(n(0), n(2)), _est->rpy(2)+ dT*jStick->wBody(2));
+    
     _desiredStates.vWorld_des = Vcom_des;
     _desiredStates.aWorld_des = Acom_des;
     _desiredStates.omegaWorld_des = _est->rBody2World*Eigen::Vector3d(0, 0, jStick->wBody(2));
