@@ -35,6 +35,7 @@ class GamePad {
         Eigen::Vector3d vBody, wBody;
         double zCom;
         int gait = 0;
+        bool gaitChangeAllowed = true;  // false: the gait selection buttons are ignored (set by the trajectory layer while the robot moves)
 
         ~GamePad(){}
 

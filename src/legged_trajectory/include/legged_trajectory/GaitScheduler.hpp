@@ -33,6 +33,7 @@ public:
     // Evaluates the gait at the given time [s]. dt: control period [s]
     // Gait change: each leg keeps following the previous gait until it is in stance in both gaits, then it
     // follows the new one. So a swing is always finished and a new swing always starts from its beginning.
+    // A change between two gaits goes through STAND: first all legs land, then the requested gait starts.
     void run(double time, double dt);
     // false: the gait name is not printed on a gait change (used by the copy stepped in the horizon preview)
     void setPrintEnabled(bool enabled) { printEnabled = enabled; }

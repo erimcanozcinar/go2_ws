@@ -25,7 +25,7 @@ void GamePad::joyCallback(const sensor_msgs::Joy::ConstPtr& msg) {
         std::cout << (walkEnable ? "Walking mode enabled!" : "Walking mode disabled!") << std::endl;
     }
 
-    if(fabs(msg->axes[6]) == 1 && prev_axes_state[6] == 0) {
+    if(fabs(msg->axes[6]) == 1 && prev_axes_state[6] == 0 && gaitChangeAllowed) {
         selectedGait -= msg->axes[6];
         if(selectedGait > 5) selectedGait = 1;
         else if(selectedGait < 1) selectedGait = 5;
@@ -49,6 +49,7 @@ void GamePad::reset() {
     walkEnable = false;
     gait = 0;
     selectedGait = 1;
+    gaitChangeAllowed = true;
     vBody.setZero();
     wBody.setZero();
     cmdJoy[0] = 0.0; cmdJoy[1] = 0.0; cmdJoy[2] = 0.0; cmdJoy[3] = initZc;
