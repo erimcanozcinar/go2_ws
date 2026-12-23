@@ -144,6 +144,9 @@ namespace legged
 
     genCoord << estResult.orientation, estResult.pos, lowStates.qJoint[0], lowStates.qJoint[1], lowStates.qJoint[2], lowStates.qJoint[3];
     genVel << estResult.omegaWorld, estResult.vWorld, lowStates.dqJoint[0], lowStates.dqJoint[1], lowStates.dqJoint[2], lowStates.dqJoint[3];
+
+    qRef << lowStates.qJoint[0], lowStates.qJoint[1], lowStates.qJoint[2], lowStates.qJoint[3];
+    dqRef.setZero();
     
     traj->init();
 
@@ -210,21 +213,9 @@ namespace legged
     }
     /* #endregion */
 
-    /* #region: Inverse Kinematics */
-    qRef.segment(0,3) = unitreeGo2->_RF.calcJointPos(desStates.pFoot_des[0]);
-    qRef.segment(3,3) = unitreeGo2->_LF.calcJointPos(desStates.pFoot_des[1]);
-    qRef.segment(6,3) = unitreeGo2->_RB.calcJointPos(desStates.pFoot_des[2]);
-    qRef.segment(9,3) = unitreeGo2->_LB.calcJointPos(desStates.pFoot_des[3]);
-    // dqRef.segment(0,3) = unitreeGo2->_RF.calcJointVel(desStates.vFoot_des[0], qRef.segment(0,3));
-    // dqRef.segment(3,3) = unitreeGo2->_LF.calcJointVel(desStates.vFoot_des[1], qRef.segment(3,3));
-    // dqRef.segment(6,3) = unitreeGo2->_RB.calcJointVel(desStates.vFoot_des[2], qRef.segment(6,3));
-    // dqRef.segment(9,3) = unitreeGo2->_LB.calcJointVel(desStates.vFoot_des[3], qRef.segment(9,3));
-    /* #endregion */
-
     /* #region: WBC */
     wbc->run(genCoord, genVel);
     tauFF << wbc->getJointTorques()[0], wbc->getJointTorques()[1], wbc->getJointTorques()[2], wbc->getJointTorques()[3];
-    dqRef << wbc->getJointVelDes()[0], wbc->getJointVelDes()[1], wbc->getJointVelDes()[2], wbc->getJointVelDes()[3];
     mpcBridge->getJointReference(qRef, dqRef);   // joint PD references from the plan of the MPC (unchanged if it has no solution)
     /* #endregion */
     

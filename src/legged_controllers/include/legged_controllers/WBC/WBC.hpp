@@ -30,7 +30,6 @@ class WBC {
     ~WBC();
     void run(const Eigen::VectorXd& genCoord, const Eigen::VectorXd& genVel);
     std::vector<Eigen::Vector3d> getJointTorques() { return tauJoint; }
-    std::vector<Eigen::Vector3d> getJointVelDes() { return dqDes; }
     // QP'nin çözdüğü temas kuvvetleri, dünya çerçevesi, bacaklar RF, LF, RH, LH (havadaki bacakta ~0)
     std::array<Eigen::Vector3d, 4> getContactForces() const { return fCon; }
 
@@ -65,7 +64,7 @@ class WBC {
     Eigen::VectorXd xRef, dxRef, ddxRef;
     Eigen::VectorXd tauQP, duQP, fQP;
     std::array<Eigen::Vector3d, 4> fCon;
-    std::vector<Eigen::Vector3d> tauJoint, dqDes, ddqDes;
+    std::vector<Eigen::Vector3d> tauJoint;
 
     double slackWarnTol = 1e-3;     // bu değerin üstündeki slack normu loglanır
 

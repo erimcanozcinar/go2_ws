@@ -40,18 +40,6 @@ WBC::WBC(Robot<double>* _model, RigidBodyModel<double>* _rigidBodyModel, Desired
         tauJoint.push_back(Eigen::Vector3d::Zero());
         tauJoint.push_back(Eigen::Vector3d::Zero());
         tauJoint.push_back(Eigen::Vector3d::Zero());
-
-        dqDes.reserve(4);
-        dqDes.push_back(Eigen::Vector3d::Zero());
-        dqDes.push_back(Eigen::Vector3d::Zero());
-        dqDes.push_back(Eigen::Vector3d::Zero());
-        dqDes.push_back(Eigen::Vector3d::Zero());
-
-        ddqDes.reserve(4);
-        ddqDes.push_back(Eigen::Vector3d::Zero());
-        ddqDes.push_back(Eigen::Vector3d::Zero());
-        ddqDes.push_back(Eigen::Vector3d::Zero());
-        ddqDes.push_back(Eigen::Vector3d::Zero());
 }
 
 WBC::~WBC() {
@@ -127,16 +115,6 @@ void WBC::run(const Eigen::VectorXd& genCoord, const Eigen::VectorXd& genVel) {
     fCon[1] = fQP.segment(3,3);
     fCon[2] = fQP.segment(6,3);
     fCon[3] = fQP.segment(9,3);
-
-    ddqDes[0] = duQP.segment(6,3);
-    ddqDes[1] = duQP.segment(9,3);
-    ddqDes[2] = duQP.segment(12,3);
-    ddqDes[3] = duQP.segment(15,3);
-
-    dqDes[0] = lowStates->dqJoint[0] + ddqDes[0]*0.002;
-    dqDes[1] = lowStates->dqJoint[1] + ddqDes[1]*0.002;
-    dqDes[2] = lowStates->dqJoint[2] + ddqDes[2]*0.002;
-    dqDes[3] = lowStates->dqJoint[3] + ddqDes[3]*0.002; 
 }
 
 // Eşitsizliği ihlal edilen (slack > tol) seviyeleri raporlar
