@@ -16,7 +16,8 @@ void GamePad::joyCallback(const sensor_msgs::Joy::ConstPtr& msg) {
     vY = LPF<double>(msg->axes[0], vY, 2*M_PI*0.2, 0.01);
     wZ = LPF<double>(msg->axes[3], wZ, 2*M_PI*0.2, 0.01);
     
-    vBody << vX, 0.5*vY, 0.0;
+    const double vMax[6] = {0.0, 1.0, 1.0, 2.0, 1.0, 1.0};   // Stand, Trot Walk, Trot, Trot Run, Pronk, Bound
+    vBody << vMax[gait]*vX, 0.5*vY, 0.0;
     wBody << 0.0, 0.0, wZ;
     zCom = initZc;
 
@@ -27,8 +28,8 @@ void GamePad::joyCallback(const sensor_msgs::Joy::ConstPtr& msg) {
 
     if(fabs(msg->axes[6]) == 1 && prev_axes_state[6] == 0 && gaitChangeAllowed) {
         selectedGait -= msg->axes[6];
-        if(selectedGait > 5) selectedGait = 1;
-        else if(selectedGait < 1) selectedGait = 5;
+        if(selectedGait > 4) selectedGait = 1;
+        else if(selectedGait < 1) selectedGait = 4;
     }
     
 

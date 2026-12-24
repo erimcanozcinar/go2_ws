@@ -20,6 +20,9 @@ Eigen::Matrix3d rotZyx(double yaw, double pitch, double roll) {
 }
 }  // namespace
 
+// Definition of the static member: Eigen takes it by reference ("/ kLookahead"), so before C++17 the linker needs it
+constexpr double MpcBridge::kLookahead;
+
 MpcBridge::MpcBridge(const std::string& taskFile, const std::string& urdfFile, bool verbose)
     : interface_(new CentroidalMpcInterface(taskFile, urdfFile, verbose)) {
   footRadius_ = interface_->footRadius();

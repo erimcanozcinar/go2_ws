@@ -1,5 +1,6 @@
 #include "legged_mpc/CentroidalMpcInterface.h"
 
+#include <cstdlib>
 #include <iostream>
 #include <stdexcept>
 
@@ -69,6 +70,12 @@ CentroidalMpcInterface::CentroidalMpcInterface(const std::string& taskFile, cons
   double nominalBaseHeight = 0.3;
   ocs2::loadData::loadCppDataType(taskFile, "model.nominalBaseHeight", nominalBaseHeight);
   ocs2::loadData::loadCppDataType(taskFile, "model.modelFolder", modelFolder_);
+  // "~/" at the start is replaced by the home directory of the user, so the same file is valid on every computer
+  if (modelFolder_.rfind("~/", 0) == 0) {
+    const char* home = std::getenv("HOME");
+    if (home == nullptr) throw std::runtime_error("[CentroidalMpcInterface] HOME is not set, give model.modelFolder without ~");
+    modelFolder_ = std::string(home) + modelFolder_.substr(1);
+  }
   ocs2::loadData::loadCppDataType(taskFile, "model.recompileLibraries", recompileLibraries_);
   ocs2::loadData::loadCppDataType(taskFile, "model.verbose", modelVerbose_);
   ocs2::loadData::loadCppDataType(taskFile, "model.footRadius", footRadius_);

@@ -73,7 +73,7 @@ class CentroidalMpcInterface {
   double swingClearance_ = 0.06;
   double barrierMu_ = 0.1, barrierDelta_ = 5.0;  // friction penalty
 
-  std::string modelFolder_ = "/tmp/legged_mpc";  // CppAD code generation
+  std::string modelFolder_ = "~/.cache/legged_mpc/auto_generated_centroidal";  // CppAD code generation, "~/" = home directory
   bool recompileLibraries_ = true;
   bool modelVerbose_ = false;
 

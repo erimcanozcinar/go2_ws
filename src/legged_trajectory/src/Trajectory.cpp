@@ -43,10 +43,6 @@ void Trajectory::init() {
 void Trajectory::run(double _dT) {
     dT = _dT;
 
-    // The gait can be selected only while the robot does not move: a selection made while it moves is ignored
-    // by the gamepad (it is not applied later either). Enabling and disabling walking are not affected.
-    // const bool moving = jStick->vBody.head<2>().norm() > 0.05 || std::abs(jStick->wBody(2)) > 0.05
-    //                  || _est->vWorld.head<2>().norm() > 0.10;
     jStick->gaitChangeAllowed = !(jStick->vBody.head<2>().norm() > 0.05 || std::abs(jStick->wBody(2)) > 0.05 || _est->vWorld.head<2>().norm() > 0.10);
     gait->setGaitType(jStick->gait);
     gait->run(gaitTime, dT);
