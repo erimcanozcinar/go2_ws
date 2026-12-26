@@ -29,7 +29,7 @@
 
 #include "legged_trajectory/Trajectory.hpp"
 #include "legged_estimator/StateEstimator.hpp"
-#include "legged_controllers/WBC/WBC.hpp"
+#include "legged_wbc/WBC.hpp"
 #include "rbdyn/RigidBodyModel.hpp"
 #include "legged_trajectory/TrajectoryPreview.hpp"
 #include "legged_mpc/MpcBridge.h"
