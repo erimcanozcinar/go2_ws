@@ -343,7 +343,6 @@ void MpcBridge::updateReferences(ocs2::scalar_t initTime, ocs2::scalar_t finalTi
   // estimated ground normal of the snapshot (friction pyramid, contact point offset and swing heights)
   footholds.terrainNormal = s.groundNormal;
   buildSwingHeights(s, preview_, interface_->swingClearance(), footholds);
-  buildFootholds(preview_, footholds);
 
   // targets: from the desired base pose of this tick, moving with the joystick command (zero in STAND)
   const bool stand = s.gait.getGaitType() == STAND;

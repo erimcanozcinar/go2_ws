@@ -203,56 +203,6 @@ TEST_F(CentroidalFootTest, constraintsMatchFiniteDifferences) {
   EXPECT_LT(worst, 1e-5);
 }
 
-// Swing shape cost: active in swing only, gradient against finite differences, Gauss-Newton Hessian, phase weight
-TEST_F(CentroidalFootTest, swingShapeCost) {
-  const double eps = 1e-6, time = 0.1, weight = 3.0, ratio = 20.0;
-  const ocs2::TargetTrajectories noTargets;
-  const ocs2::RequestSet requestCost = ocs2::Request::Cost, requestCostApprox = ocs2::Request::Cost + ocs2::Request::Approximation;
-  double worst = 0.0;
-  for (size_t leg = 0; leg < NUM_LEGS; leg++) {
-    CentroidalSwingShapeCost cost(referenceManager, leg, weight, ratio);
-    EXPECT_EQ(cost.isActive(time), !(leg == 0 || leg == 3));
-    for (int k = 0; k < 10; k++) {
-      const vector_t x = randomState(), u = randomInput();
-      preComp->request(requestCostApprox, time, x, u);
-      const auto approx = cost.getQuadraticApproximation(time, x, u, noTargets, *preComp);
-      const Eigen::Vector3d n = referenceManager->getFootholdPlan().terrainNormal.normalized();
-      const Eigen::Vector3d v = preComp->getFootVelocity(leg);
-      const double expected = 0.5 * weight * CentroidalSwingShapeCost::phaseWeight(time / 0.3, ratio) * (v - n * n.dot(v)).squaredNorm();
-      EXPECT_NEAR(approx.f, expected, 1e-12);
-      EXPECT_NEAR(cost.getValue(time, x, u, noTargets, *preComp), expected, 1e-12);
-      EXPECT_GE(Eigen::SelfAdjointEigenSolver<ocs2::matrix_t>(approx.dfduu).eigenvalues().minCoeff(), -1e-9);
-
-      auto value = [&](const vector_t& xx, const vector_t& uu) {
-        preComp->request(requestCost, time, xx, uu);
-        return cost.getValue(time, xx, uu, noTargets, *preComp);
-      };
-      for (int i = 0; i < x.size(); i++) {
-        vector_t xp = x, xm = x;
-        xp(i) += eps;
-        xm(i) -= eps;
-        worst = std::max(worst, std::abs(approx.dfdx(i) - (value(xp, u) - value(xm, u)) / (2.0 * eps)));
-      }
-      for (int i = 0; i < u.size(); i++) {
-        vector_t up = u, um = u;
-        up(i) += eps;
-        um(i) -= eps;
-        worst = std::max(worst, std::abs(approx.dfdu(i) - (value(x, up) - value(x, um)) / (2.0 * eps)));
-      }
-    }
-  }
-  std::cout << "[swingShapeCost] largest gradient difference " << worst << std::endl;
-  EXPECT_LT(worst, 1e-5);
-
-  // 1 / w is the velocity profile of the trajectory layer's polynomial where the weight is not capped
-  EXPECT_NEAR(CentroidalSwingShapeCost::phaseWeight(0.5, ratio), 1.0, 1e-12);
-  EXPECT_NEAR(CentroidalSwingShapeCost::phaseWeight(0.0, ratio), ratio, 1e-12);
-  EXPECT_NEAR(CentroidalSwingShapeCost::phaseWeight(1.0, ratio), ratio, 1e-12);
-  for (double s : {0.2, 0.35, 0.5, 0.7, 0.8}) {
-    EXPECT_NEAR(1.0 / CentroidalSwingShapeCost::phaseWeight(s, ratio), 30.0 * s * s * (1.0 - s) * (1.0 - s) / 1.875, 1e-12);
-  }
-}
-
 // Swing height constraint is zero exactly when the foot follows the profile along the terrain normal
 TEST_F(CentroidalFootTest, swingHeightValue) {
   const size_t leg = 1;  // LF swings

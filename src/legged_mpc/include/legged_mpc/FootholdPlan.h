@@ -23,21 +23,10 @@ struct SwingHeightSegment {
   Eigen::Vector3d target = Eigen::Vector3d::Zero();   // foot point at tEnd, world (foot end position of FootEndPos)
 };
 
-// One predicted stance phase of one leg: where the trajectory layer (FootEndPos) would put the foot.
-struct FootholdSegment {
-  double tStart;
-  double tEnd;
-  Eigen::Vector3d pos;  // foot point (sphere center), world frame
-};
-
-// Foot references over the horizon, not optimized: swing height profiles and the terrain normal. The footholds
-// themselves are chosen by the MPC.
+// Foot references over the horizon, not optimized: swing profiles and the terrain normal. The footholds themselves
+// are chosen by the MPC.
 struct FootholdPlan {
   std::array<std::vector<SwingHeightSegment>, NUM_LEGS> swings;  // per leg, sorted by time
-  // Foothold references of the stance phases that start within the horizon, per leg, sorted by time. Only a reference
-  // for CentroidalFootholdCost: the foothold itself is chosen by the MPC. A leg that is in stance now has no entry for
-  // that stance (its foot cannot move any more).
-  std::array<std::vector<FootholdSegment>, NUM_LEGS> footholds;
   Eigen::Vector3d terrainNormal = Eigen::Vector3d::UnitZ(); // world frame
 
   /**
@@ -48,9 +37,6 @@ struct FootholdPlan {
    */
   void getSwingHeight(size_t leg, double t, double& height, double& heightRate) const;
 
-  /** Phase in [0, 1] of the swing segment that getSwingHeight() uses at t. Throws if the leg has no swing segment. */
-  double getSwingPhase(size_t leg, double t) const;
-
   /**
    * Swing reference of a leg in the terrain plane and its time derivative: point = start + sigma(s) (target - start)
    * with the swing phase s and sigma(s) = 10 s^3 - 15 s^4 + 6 s^5 (the trajectory layer's 5th order polynomial with
@@ -58,9 +44,6 @@ struct FootholdPlan {
    * swing segment or the segment has no plane reference.
    */
   bool getSwingPoint(size_t leg, double t, Eigen::Vector3d& point, Eigen::Vector3d& pointRate) const;
-
-  /** Foothold reference of the stance phase the leg is in at t, nullptr if there is none. */
-  const FootholdSegment* getFoothold(size_t leg, double t) const;
 };
 
 /**
@@ -76,11 +59,5 @@ struct FootholdPlan {
  * Allocates (vectors): MPC thread only.
  */
 void buildSwingHeights(const PreviewSnapshot& snapshot, const TrajectoryPreview& preview, double clearance, FootholdPlan& plan);
-
-/**
- * Fills plan.footholds from the predicted touchdowns of the preview (TrajectoryPreview::stances that are not measured):
- * the foot end positions of the trajectory layer's FootEndPos for the commanded motion. Allocates: MPC thread only.
- */
-void buildFootholds(const TrajectoryPreview& preview, FootholdPlan& plan);
 
 }  // namespace legged_mpc
