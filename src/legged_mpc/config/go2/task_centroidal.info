@@ -16,17 +16,17 @@ model
 
 mpc
 {
-  timeHorizon              1.0
+  timeHorizon              0.6         ; [s] longer than the longest gait period (0.48); 1.0 costs 50 % more solve time for no visible gain
   solutionTimeWindow       -1          ; keep the whole horizon
   coldStart                false
   debugPrint               false
-  mpcDesiredFrequency      100         ; [Hz] MPC thread rate limit (-1: as fast as possible); two SQP iterations take about 7 ms
+  mpcDesiredFrequency      50          ; [Hz] MPC thread rate limit (-1: as fast as possible); two SQP iterations take about 6 ms
   mrtDesiredFrequency      500
 }
 
 sqp
 {
-  sqpIteration             2           ; 1 leaves stance foot velocity residuals at the far end of the horizon (swing leg momentum couples into the base velocity)
+  sqpIteration             2           ; 1 halves the solve time, but Pronk gets unreliable (pitch up to 20 deg while walking)
   deltaTol                 1e-4
   costTol                  1e-4
   g_max                    1e-2

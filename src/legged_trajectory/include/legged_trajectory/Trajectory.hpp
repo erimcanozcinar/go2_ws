@@ -26,6 +26,8 @@ class Trajectory {
     std::array<Eigen::Vector3d, 4> p0, pf;
 
     Eigen::Vector3d Vcmd, VcmdPrev;
+    int gaitCmdPrev = 0;
+    double pushStillTime = 0.0;
 
         
     public:

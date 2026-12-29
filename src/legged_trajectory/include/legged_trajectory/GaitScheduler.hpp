@@ -52,13 +52,13 @@ public:
 private:
     // Indexed by GaitType
     std::array<GaitParams, 6> gaits = {{
-        // name        period  stRatio  offset(RF, LF, RB, LB)
-        {"Stand",      0.50,   1.00,    {0.00, 0.00, 0.00, 0.00}},   // STAND
-        {"Trot Walk",  0.48,   0.54,    {0.00, 0.50, 0.50, 0.00}},   // TROT_WALK
-        {"Trot",       0.48,   0.50,    {0.00, 0.50, 0.50, 0.00}},   // TROT
-        {"Trot Run",   0.31,   0.39,    {0.00, 0.50, 0.50, 0.00}},   // TROT_RUN
-        {"Pronk",      0.40,   0.70,    {0.00, 0.00, 0.00, 0.00}},   // PRONK
-        {"Bound",      0.40,   0.40,    {0.00, 0.00, 0.50, 0.50}},   // BOUND
+        // name         period  stRatio  offset(RF, LF, RB, LB)
+        {"Stand"      ,  0.50,   1.00,  {0.00, 0.00, 0.00, 0.00}},   // STAND
+        {"Trot Walk"  ,  0.48,   0.54,  {0.00, 0.50, 0.50, 0.00}},   // TROT_WALK
+        {"Trot"       ,  0.48,   0.50,  {0.00, 0.50, 0.50, 0.00}},   // TROT
+        {"Trot Run"   ,  0.31,   0.39,  {0.00, 0.50, 0.50, 0.00}},   // TROT_RUN
+        {"Pronk"      ,  0.40,   0.70,  {0.00, 0.00, 0.00, 0.00}},   // PRONK
+        {"Bound"      ,  0.40,   0.40,  {0.00, 0.00, 0.50, 0.50}},   // BOUND
     }};
     GaitType gaitType = STAND;          // current gait
     GaitType gaitTypePrev = STAND;      // gait before the last change

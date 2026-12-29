@@ -38,12 +38,29 @@ void Trajectory::init() {
 
     Vcmd.setZero();
     VcmdPrev.setZero();
+
+    gaitCmdPrev = STAND;
 }
 
 void Trajectory::run(double _dT) {
     dT = _dT;
 
     jStick->gaitChangeAllowed = !(jStick->vBody.head<2>().norm() > 0.05 || std::abs(jStick->wBody(2)) > 0.05 || _est->vWorld.head<2>().norm() > 0.10);
+
+    // The walk stops (command or push recovery ended): stand here, the distance left to the desired position is not a push
+    if(jStick->gait == STAND && gaitCmdPrev != STAND) Pcom_des.head<2>() = _est->pos.head<2>();
+    gaitCmdPrev = jStick->gait;
+
+    const double speed = _est->vWorld.head<2>().norm();
+    if(!jStick->pushActive) {
+        if(jStick->gait == STAND && (speed > 0.3 || (Pcom_des - _est->pos).head<2>().norm() > 0.06)) {
+            jStick->pushActive = true;
+            pushStillTime = 0.0;
+        }
+    } else {
+        pushStillTime = speed < 0.1 ? pushStillTime + dT : 0.0;
+        if(pushStillTime > 1.0) jStick->pushActive = false;
+    }
     gait->setGaitType(jStick->gait);
     gait->run(gaitTime, dT);
     gaitTime += dT;
@@ -58,8 +75,18 @@ void Trajectory::run(double _dT) {
     Acom_des << Numdiff(Vcmd(0), VcmdPrev(0), dT), Numdiff(Vcmd(1), VcmdPrev(1), dT), 0.0;
     VcmdPrev = Vcmd;
 
-    if(gait->getGaitType() != STAND) Pcom_des = _est->pos;
-    // body height above the ground under the body (the estimated plane goes through the foot sphere centers)
+    // if(gait->getGaitType() != STAND) Pcom_des = _est->pos;
+    if(gait->getGaitType() != STAND) {
+        const double tau = 1.0;    // hedefin ölçüme yaklaşma süresi [s]
+        const double dMax = 0.10;  // hedef ile ölçüm arasındaki en büyük mesafe [m]
+
+        // hedef komut hızıyla ilerler ve yavaşça ölçülen konuma yaklaşır
+        Pcom_des.head<2>() += Vcmd.head<2>()*dT + (_est->pos - Pcom_des).head<2>()*(dT/tau);
+
+        // hedef ölçümden dMax'tan fazla uzaklaşamaz: sert bir itmede robot geri dönmeye zorlanmaz
+        Eigen::Vector2d err = (Pcom_des - _est->pos).head<2>();
+        if(err.norm() > dMax) Pcom_des.head<2>() = _est->pos.head<2>() + err*(dMax/err.norm());
+    }
     Pcom_des(2) = footEndPos->getGroundHeight(_est->pos(0), _est->pos(1)) - footRadius + jStick->zCom;
 
     for(int i = 0; i<4; i++) {

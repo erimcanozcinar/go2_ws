@@ -16,11 +16,6 @@ void GamePad::joyCallback(const sensor_msgs::Joy::ConstPtr& msg) {
     vY = LPF<double>(msg->axes[0], vY, 2*M_PI*0.2, 0.01);
     wZ = LPF<double>(msg->axes[3], wZ, 2*M_PI*0.2, 0.01);
     
-    const double vMax[6] = {0.0, 1.0, 1.0, 2.0, 1.0, 1.0};   // Stand, Trot Walk, Trot, Trot Run, Pronk, Bound
-    vBody << vMax[gait]*vX, 0.5*vY, 0.0;
-    wBody << 0.0, 0.0, wZ;
-    zCom = initZc;
-
     if(msg->buttons[9] == 1 && prev_button_state[9] == 0) { 
         walkEnable = !walkEnable;
         std::cout << (walkEnable ? "Walking mode enabled!" : "Walking mode disabled!") << std::endl;
@@ -28,13 +23,24 @@ void GamePad::joyCallback(const sensor_msgs::Joy::ConstPtr& msg) {
 
     if(fabs(msg->axes[6]) == 1 && prev_axes_state[6] == 0 && gaitChangeAllowed) {
         selectedGait -= msg->axes[6];
-        if(selectedGait > 4) selectedGait = 1;
-        else if(selectedGait < 1) selectedGait = 4;
+        if(selectedGait > 5) selectedGait = 1;
+        else if(selectedGait < 1) selectedGait = 5;
     }
     
 
-    if(walkEnable) gait = selectedGait;
+    // walkEnable false: Stand without a command, the selected gait while the sticks command a motion.
+    // Two thresholds on the stick deflection (0..1) so that the gait does not toggle around one value.
+    const double cmd = std::max({std::abs(vX), std::abs(vY), std::abs(wZ)});
+    if(cmd > 0.10) cmdActive = true;
+    else if(cmd < 0.03) cmdActive = false;
+
+    if(walkEnable || cmdActive || pushActive) gait = selectedGait;
     else gait = 0;
+
+    const double vMax[6] = {0.0, 1.0, 1.0, 2.0, 1.0, 1.0};   // Stand, Trot Walk, Trot, Trot Run, Pronk, Bound
+    vBody << vMax[gait]*vX, 0.5*vY, 0.0;
+    wBody << 0.0, 0.0, wZ;
+    zCom = initZc;
 
     prev_button_state[9] = msg->buttons[9];
     prev_axes_state[6] = msg->axes[6];
@@ -42,12 +48,16 @@ void GamePad::joyCallback(const sensor_msgs::Joy::ConstPtr& msg) {
 
 void GamePad::init() {
     walkEnable = false;
+    cmdActive = false;
+    pushActive = false;
     selectedGait = 1;
     gait = 1;
 }
 
 void GamePad::reset() {
     walkEnable = false;
+    cmdActive = false;
+    pushActive = false;
     gait = 0;
     selectedGait = 1;
     gaitChangeAllowed = true;
